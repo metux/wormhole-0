@@ -2477,32 +2477,28 @@ This section resolves the receive-side conflict between the provisional strict-c
 No Xserver source, Xtrans behavior, XCB XML, generated binding, or wire ABI was changed by this clarification.
 
 
-## 30.41 — Current Xserver and libxcb FD output ordering recheck (2026-11-28)
+## 30.41 — HDR uses the established DRI FD transport model (owner decision, 2026-11-28)
 
-Rechecked the send path against X11Libre/xserver master `ba6a3b9ede108bf3538cf7657446d2371b89221b` and X11Libre/mirror.fdo.libxcb master `aa7f3256060451ad65a38feeccf792f44181a4e0`. This is source-level evidence; no runtime reproducer has yet been run.
+Owner decision: HDR FD transport must follow the existing DRI3 model exactly. DRI has been field-tested for a long time; do not introduce HDR-specific transport safeguards, stricter framing, extra queue layers, request-bounded reads, per-request FD accounting, output-buffer barriers, or special EAGAIN/partial-write handling that DRI does not already use.
 
-### Xserver reply path
+- Server-to-client and client-to-server transfers use the same Xtrans connection-level FD queues and the same DIX APIs/patterns as DRI3 (`WriteFdToClient()` / `ReadFdFromClient()` with the request handler's `SetReqFds()` expectation).
+- HDR must preserve DRI's ordering, ownership, cleanup and trust assumptions. Do not invent a separate HDR FD transport or claim stronger guarantees than DRI provides.
+- The source-level send-path observations recorded during the 2026-11-28 audit are not an HDR-specific blocker. They describe the shared established DRI/Xtrans path. Since HDR is required to use that path unchanged, they do not justify adding extra HDR measures or delaying HDR on a separate transport redesign.
+- Do not modify Xtrans/DIX for HDR merely to strengthen FD framing. Any future generic transport change would need its own demonstrated DRI/Xtrans bug, owner approval and compatibility review, independent of HDR.
+- Functional HDR tests should exercise the same ordinary FD transfer contract used by DRI3. They must not impose additional transport guarantees beyond the existing DRI model.
 
-- `dri3_send_open_reply()` calls WriteFdToClient() and then emits the reply through X_SEND_REPLY_SIMPLE(). This is the established DRI3 pattern.
-- In `os/io.c`, `dixWriteToClient()` takes the direct local-client flush path only when the output buffer is empty. If earlier output remains buffered (for example after EAGAIN), the new reply is appended behind those bytes.
-- `FlushClient()` later calls `_XSERVTransWrite()` with the entire pending output buffer. In `os/Xtranssock.c`, `_XSERVTransSocketWrite()` attaches the queued send-FD list to the first byte of that write via sendmsg().
-- Therefore, if WriteFdToClient() queues an FD while older output bytes are pending, the FD group can be attached to the older reply/event rather than the DRI3/HDR reply that owns it. This is a plausible ordering hazard in the shared legacy path, not proof that ordinary DRI3 traffic commonly triggers it.
+No Xserver transport code, XCB XML, generated binding, or separate HDR FD mechanism is authorized by this decision.
 
-### libxcb request path
+## 30.42 — Go-only protocol testbed in go-x11proto (owner direction, 2026-11-28)
 
-- In `src/xcb_out.c`, `send_fds()` calls `prepare_socket_request()` and stages descriptors in `c->out.out_fd`; it does not first drain `c->out.queue`.
-- `xcb_send_request_with_fds64()` then appends the FD-bearing request through `send_request()`. If earlier ordinary request bytes remain queued, the eventual sendmsg() can attach the staged descriptors to the beginning of that older queue data.
-- The generated `<fd>` binding and `XCB_REQUEST_REPLY_FDS` handling solve reply-side association, but do not by themselves prove outgoing byte-boundary ordering.
+`X11Libre/go-x11proto` is the initial client/test-program testbed for HDR protocol work. All test programs and test harnesses in this testbed are to be written in Go. XCB / xcb-proto work is explicitly deferred for now.
 
-### Required next validation
+- Prototype and validate the HDR wire protocol and client-facing test programs in Go first. Keep protocol definitions and test programs in the Go repository; do not create or modify xcb-proto XML or generated libxcb bindings as part of this phase.
+- For FD-bearing operations, the Go testbed must exercise the same Unix-domain `SCM_RIGHTS` semantics and DRI-style association: descriptors are sent with the first bytes of the corresponding X request/reply and consumed in FIFO order through the established connection-level model. Do not add stricter framing or special recovery semantics that the Xserver DRI path does not provide.
+- The current `go-x11proto` master implementation uses `net.Conn` and ordinary `Read`/`Write`; the 2026-11-28 source inspection found no existing `ReadMsgUnix` / `WriteMsgUnix` or `SCM_RIGHTS` implementation. FD support is therefore a testbed prerequisite to implement and test in Go, not an already available capability.
+- The workspace `go-x11proto` skill currently documents `staging` as the development branch, but that branch was absent from the repository's live refs on 2026-11-28. The observed live branch is `master` at `e2c8cbf10b6d402978ed5d31ea6b9af3993e353e`. Before making code changes, establish a dedicated work branch from the verified live base rather than assuming the stale `staging` ref exists.
 
-Before using FD-bearing HDR replies or release requests in a real compositor, add minimal client and server regression reproducers that deliberately buffer an ordinary request/reply before an FD-bearing operation, then exercise partial writes and EAGAIN. Verify the ancillary group is attached to the first byte of the owning request/reply in every case. Include two consecutive FD-bearing operations and connection teardown.
-
-If reproduced, fix the output queue boundary in a narrowly scoped, reviewed way. Keep legacy DRI3 behavior stable and do not claim the existing FIFO is sufficient for send-side byte ordering merely because the common empty-buffer fast path works. This is separate from the receive-side DRI3 FIFO decision in §30.40.
-
-No Xserver or libxcb source code, protocol XML, generated binding, or tests were changed by this audit.
-
-
+No Go implementation or test program was changed by this specification update.
 ## 30.42 — Owner decision: HDR uses the established DRI3 FD contract; Go testbed (2026-11-28)
 
 The owner explicitly selected the existing, field-tested DRI3 FD-passing behavior for HDR. This supersedes any contrary candidate or recommendation in §30.41 and any earlier wording that made an HDR-specific send/receive hardening step a prerequisite.
