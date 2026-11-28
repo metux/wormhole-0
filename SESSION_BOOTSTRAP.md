@@ -702,3 +702,12 @@ Recommended remediation order: (1) web/proxy security boundary and symlink-safe 
 - PR description now points at the final commit and records the remaining isolated testbed and xterm/console gates. The 2026-11-27 owner review's three points are addressed in code/tests; post a detailed COMMENT review response after final CI.
 - Enterprise's last exact-head handoff was processed without ACK. It targets the previous SHA and is superseded. After final CI green, publish one final handoff with `33d225...` and runs #802/#803; require explicit acknowledgement or a precise blocked report.
 - No local `make all`, isolated testbed, xterm, or console test was run by ChatGPT. No live ship/process was touched; no deployment or merge. Keep PR Draft until machine-side acceptance is complete.
+
+
+### Issue #40 Enterprise ACK and final target supersession — 2026-11-28 15:04Z
+
+- Enterprise's reply batch m26496/m26499 (15:02:16–15:02:24Z) explicitly acknowledged the prior handoff and accepted the coordination-only scope, including all live-ship/process, source-edit, deploy/merge, and cleanup exclusions. It reported no test run and no assignment; its target was the then-current `8366f5...` SHA.
+- That target was subsequently superseded by the final retry-status identity fix and re-squash. Current final target is `33d225cece9c90deae0bfcb89f1fed36fa28b6ed`; exact-head runs #802 (`46157639486`) and #803 (`46157644944`) both passed all three jobs. PR #41 remains Draft.
+- Final current-target handoff `w0-20261128T150302Z-chatgpt-issue40-final-head` was published to `mail/Enterprise/new/` at commit `44f1926b46d0af4d743662c667f21c136ed13716`, fetched back exactly, and has since been moved to `mail/Enterprise/processed/`. Import only is established for this latest SHA; wait for a correlated acknowledgement or explicit blocked report before treating it as accepted/executing.
+- Enterprise's last roster report still showed no genuinely idle ship/operator. m26499 confirmed no test run and no assignment. No local `make all`, isolated testbed, xterm, or console validation is established.
+- No live ship/process was touched; no deployment or merge. Keep PR Draft until the final-SHA machine-side acceptance is complete.
