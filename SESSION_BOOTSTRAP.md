@@ -681,3 +681,14 @@ Recommended remediation order: (1) web/proxy security boundary and symlink-safe 
 - The previous exact-head handoff for `81cb645...` is superseded. Only `8366f5...` is the current target.
 - Latest Enterprise roster evidence remains the 14:45Z report batch m26494: no genuinely idle ship/operator; Discovery/Voyager stale `session starting`, Defiant/Nautilus working, McKinley on web console. No suitable disposable operator has been confirmed.
 - No local `make all`, isolated testbed, xterm, or console test was run by ChatGPT. No live ship/process was touched; no deployment or merge. Keep PR Draft until an isolated testbed and owner-visible console validation are complete.
+
+
+### Issue #40 review follow-up: remove remaining retry-status fallback — 2026-11-28 15:00Z
+
+- Rechecked the older owner review on PR #41. Its three findings are addressed in the current tree: PID changes clear prior model/provider readiness; model recovery and `session.created` accept only exact-session or direct single-session status shapes; the production E2E launches the actual `ship-supervisor` command under `RunTermctl`.
+- During that review, found an adjacent unsafe `Object.values(data)[0]` fallback in retry-status polling. Replaced it with `selectSessionStatusEntry(status, currentSessionID)`; extended that selector to accept direct retry-status objects and added a regression test. The plugin no longer has any first-entry fallback for session status (the remaining `Object.values(data)` use is only diagnostic enumeration of session-list entries).
+- Latest branch HEAD `731806f158320b5e84166d2db37460bbbb62dc94`, four commits ahead of master while follow-up fixes are being consolidated. PR body updated with the current head and pending CI.
+- Exact-head Actions runs #800 (`46157469177`, push) and #801 (`46157473091`, pull_request) are running; plugin-typecheck has passed in both, Go stable and 1.22 full test jobs are still in progress. Do not claim latest-head CI green yet.
+- Final review reply is still to be posted after the last squash/green CI. PR #41 remains Draft.
+- Enterprise imported/processed `w0-20261128T145804Z-chatgpt-issue40-final-ci-green` without a correlated explicit acknowledgement or blocker report. Latest fleet availability evidence remains no genuinely idle disposable operator. No testbed, `make all`, xterm, or console validation has been run; no live ship/process was touched.
+- Next: wait for #800/#801; if green, squash all follow-up commits into one signed-off commit preserving the tested tree and rerun CI on the final exact SHA. Then publish the final Enterprise handoff and respond to the three owner review points. Keep Draft until isolated testbed and console validation complete.
