@@ -719,3 +719,34 @@ Recommended remediation order: (1) web/proxy security boundary and symlink-safe 
 - m26499 acknowledged the coordination-only scope and all hard exclusions, but its recorded target was the then-current `731806f...` head. The final current head is `33d225cece9c90deae0bfcb89f1fed36fa28b6ed`; its handoff `w0-20261128T150302Z-chatgpt-issue40-final-head` has been imported/processed, but no explicit correlated ACK naming this final SHA is present.
 - Treat the operator shortage as BLOCKED. Do not assign Defiant/Nautilus, do not treat stale Discovery/Voyager entries as available, and do not touch McKinley's live console. Wait until a genuinely disposable operator becomes available or the owner authorizes a different machine-side operator.
 - Final PR #41 source HEAD and exact-head CI are green; PR remains Draft because isolated `make all`/testbed and owner-visible console validation are still missing. No live ship/process was touched; no deployment or merge.
+
+
+## Xserver catch-all continuation — 2026-11-28
+
+This is the current handoff for the general X11Libre/Xserver catch-all session. XAverius (\`wip/xaverius\`), HDR/color management, and Starfleetctl remain separate sessions. Do not move #4170 or other general Xserver work into XAverius.
+
+### Completed: XTEST request-boundary regression (#4170)
+
+- PR [#4170](https://github.com/X11Libre/xserver/pull/4170) is merged into X11Libre/xserver \`master\`.
+- Merge commit: \`ba6a3b9ede108bf3538cf7657446d2371b89221b\`.
+- Exact-head CI run #21716 passed; ASan red/green proof reproduced the prior stack-buffer-overflow and verified the fixed test.
+- No further #4170 work is pending.
+
+### Xtrans SCM_RIGHTS work — current stack
+
+- [#4230](https://github.com/X11Libre/xserver/pull/4230): Linux AF_UNIX/SOCK_STREAM framing tests. Draft, exact head \`ac72f4d7dcfdfc6a6e4d2922a28e2cc3db4e3cdb\`; exact-head CI run #21701 completed successfully (18 applicable jobs passed, 7 skipped).
+- [#4231](https://github.com/X11Libre/xserver/pull/4231): fail closed on \`MSG_CTRUNC\`, closing delivered and previously queued FDs and failing with \`EMSGSIZE\`. Draft, exact head \`6e7a8004d053534578e5d976b4e91d45c395b3c5\`; exact-head CI run #21703 completed successfully (18 applicable jobs passed, 7 skipped).
+- [#4245](https://github.com/X11Libre/xserver/pull/4245): preallocated 128-entry per-connection receive-FD ring, stacked on #4231. Draft, current head \`3c0e065d786ca8721270fcda90ea97f97767ec4d\`. Current exact-head CI run #21770 is in progress; previous head run #21768 completed successfully, including Ubuntu Debug unit tests (44 OK, 0 failures) and DCO.
+- #4245 regression tests cover per-read FD counts, exact-capacity acceptance at 128 entries, FIFO across ring wrap (nonblocking so a FIFO regression fails rather than hangs), two-FD atomic overflow when one slot remains (all queued and incoming FDs closed), and teardown cleanup.
+- No local Xserver build/test has been run or claimed. CI is the current validation source.
+- Preserve the existing request-handler \`SetReqFds()\` accounting and post-request cleanup in \`os/io.c\`. Do not change outbound FD queueing or DRI3 send behavior in this work.
+- #4230 and #4231 are each two commits behind current master and need rebase/fresh CI before merge. #4245 remains stacked on #4231; after #4231 is integrated, retarget/rebase #4245 and rerun CI.
+- Owner retains merge authority; do not merge these Draft PRs without explicit approval.
+
+### Security-backlog triage (master vs release backports)
+
+- General master fixes already merged: #4171 (CVE-2026-109092), #4167 (CVE-2026-109095), #4185 (CVE-2026-109096), and #4184 (CVE-2026-109903). #4168 added the QueryResourceBytes swap-overflow regression test.
+- PR #4169 (master XRes QueryResourceBytes rewrite) was closed unmerged as broken/obsolete. Current master \`Xext/xres/xres.c\` uses a \`uint64_t\` multiplication in the \`REQUEST_FIXED_SIZE\` check for QueryResourceBytes; do not revive #4169 or assume its broad refactor is needed. The related #4135/#4139 reports describe 25.0-era affected releases and their remaining release-branch backports should be checked separately before any work.
+- #4132 / EDID belongs to the dedicated HDR session. XAverius work is also excluded here.
+
+Current Xserver master at this checkpoint: \`ba6a3b9ede108bf3538cf7657446d2371b89221b\`.
