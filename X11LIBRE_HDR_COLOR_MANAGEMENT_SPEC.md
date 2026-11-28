@@ -2501,3 +2501,16 @@ Before using FD-bearing HDR replies or release requests in a real compositor, ad
 If reproduced, fix the output queue boundary in a narrowly scoped, reviewed way. Keep legacy DRI3 behavior stable and do not claim the existing FIFO is sufficient for send-side byte ordering merely because the common empty-buffer fast path works. This is separate from the receive-side DRI3 FIFO decision in §30.40.
 
 No Xserver or libxcb source code, protocol XML, generated binding, or tests were changed by this audit.
+
+
+## 30.42 — Owner decision: HDR uses the established DRI3 FD contract; Go testbed (2026-11-28)
+
+The owner explicitly selected the existing, field-tested DRI3 FD-passing behavior for HDR. This supersedes any contrary candidate or recommendation in §30.41 and any earlier wording that made an HDR-specific send/receive hardening step a prerequisite.
+
+- HDR uses the same connection-level Xtrans FD FIFO and the same DIX APIs as DRI3: `SetReqFds()` / `ReadFdFromClient()` for incoming FDs, and `WriteFdToClient()` immediately before the corresponding reply for outgoing FDs. Multi-FD buffer layouts follow the established DRI3 ordering convention.
+- Do not add HDR-only request-bounded parsing, per-read FD accounting, output-buffer draining, special flush/retry logic, or a parallel FD transport. Do not modify generic Xtrans/DIX or legacy DRI3 behavior for HDR. The source-level scenario discussed in §30.41 is not an HDR blocker; the owner considers the existing DRI3 contract sufficiently field-tested and directs HDR to use it as-is.
+- Do not create additional transport-hardening tests solely for HDR that are not part of the established DRI3 contract. HDR tests should verify the HDR protocol's correct use of the standard FD APIs and normal end-to-end buffer/fence behavior, not impose a stronger transport guarantee than DRI3 provides.
+- XCB/xcbproto work is deferred. The protocol experiment and client/test programs will use `X11Libre/go-x11proto`; all prototype and test-program code is Go. The Go library currently has no SCM_RIGHTS support in `proto/core/X11Conn`, so the testbed needs a Go-native FD API compatible with the standard DRI3 send/receive model before it can exercise FD-bearing HDR operations.
+- The Go testbed is not a change to the X11 wire contract by itself. Final extension opcodes, request/reply layouts and version negotiation remain subject to the HDR protocol design and owner review. No xcbproto XML or libxcb binding is to be created at this stage.
+
+Implementation boundary: use the existing DRI3 Xserver call pattern; build Go client-side protocol support and executable/integration tests in go-x11proto. Keep Xserver-core changes limited to code demonstrably required for HDR beyond the already established DRI3 APIs.
