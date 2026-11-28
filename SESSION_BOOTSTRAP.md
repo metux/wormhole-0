@@ -711,3 +711,11 @@ Recommended remediation order: (1) web/proxy security boundary and symlink-safe 
 - Final current-target handoff `w0-20261128T150302Z-chatgpt-issue40-final-head` was published to `mail/Enterprise/new/` at commit `44f1926b46d0af4d743662c667f21c136ed13716`, fetched back exactly, and has since been moved to `mail/Enterprise/processed/`. Import only is established for this latest SHA; wait for a correlated acknowledgement or explicit blocked report before treating it as accepted/executing.
 - Enterprise's last roster report still showed no genuinely idle ship/operator. m26499 confirmed no test run and no assignment. No local `make all`, isolated testbed, xterm, or console validation is established.
 - No live ship/process was touched; no deployment or merge. Keep PR Draft until the final-SHA machine-side acceptance is complete.
+
+
+### Issue #40 explicit operator blocker — 2026-11-28 15:04Z
+
+- Enterprise's m26499 report (15:02:39–15:02:50Z) explicitly states: no suitable disposable testbed operator. Reported roster: Defiant/Nautilus working, McKinley on web console, Discovery/Voyager board-idle with stale `session starting`; no assignment and no test run. This is a concrete machine-side blocker, not merely an unanswered status.
+- m26499 acknowledged the coordination-only scope and all hard exclusions, but its recorded target was the then-current `731806f...` head. The final current head is `33d225cece9c90deae0bfcb89f1fed36fa28b6ed`; its handoff `w0-20261128T150302Z-chatgpt-issue40-final-head` has been imported/processed, but no explicit correlated ACK naming this final SHA is present.
+- Treat the operator shortage as BLOCKED. Do not assign Defiant/Nautilus, do not treat stale Discovery/Voyager entries as available, and do not touch McKinley's live console. Wait until a genuinely disposable operator becomes available or the owner authorizes a different machine-side operator.
+- Final PR #41 source HEAD and exact-head CI are green; PR remains Draft because isolated `make all`/testbed and owner-visible console validation are still missing. No live ship/process was touched; no deployment or merge.
