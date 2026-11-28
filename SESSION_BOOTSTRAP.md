@@ -660,3 +660,13 @@ Recommended remediation order: (1) web/proxy security boundary and symlink-safe 
 - PR #41 description now lists the kill-escalation coverage and current exact HEAD; it correctly says run #792 is pending. PR remains Draft.
 - Enterprise's latest report batch m26494 (14:45Z) still showed no genuinely idle ship/operator. The exact-head request `w0-20261128T145140Z-chatgpt-issue40-testbed-final-head` has been claimed/processed by the manager, but no correlated explicit acknowledgement, blocked status reply, or test evidence has been found yet. Import remains the only established lifecycle stage.
 - No local `make all`, isolated testbed, xterm, or console test was run by ChatGPT. No live ship/process was touched; no deployment or merge. After run #792 completes, squash the final branch to one signed-off commit and rerun CI on that final exact SHA, then refresh the Enterprise testbed handoff. Keep PR Draft until the machine-side acceptance gates are complete.
+
+
+### Issue #40 final squash checkpoint — 2026-11-28 14:57Z
+
+- After the SIGTERM-escalation E2E passed on the pre-squash HEAD `81cb6453190940cfc6d1726287047578d3f3e255` (Actions run #792, all three jobs success), the branch was consolidated again into exactly one signed-off commit `8366f5fe2e84192cdcfe8c235b2b27b271e71730`, parent master `9d01e0470a9ec1d9f7740bc608ff59c3b8403a03`.
+- The new tree `f6e9cc2a976f2adaf47c022487d25ad787f114fe` exactly matches the tested pre-squash tree. Compare confirms 1 commit ahead / 0 behind, 20 changed files; PR reports one commit and remains Draft.
+- Final exact-head Actions runs #794 (`46157215772`, push) and #795 (`46157219737`, pull_request) are running on `8366f5fe2e84192cdcfe8c235b2b27b271e71730`. The source tree passed run #792 before squash, but do not claim final-commit CI green until #794/#795 complete.
+- PR description now points at the final SHA, documents SIGTERM-resistant-child escalation coverage, and records the pending exact-head runs. Machine-side isolated testbed and owner-visible console validation remain blocked by lack of a genuinely idle disposable operator.
+- Enterprise's final-head request `w0-20261128T145140Z-chatgpt-issue40-testbed-final-head` was imported/processed without an explicit correlated acknowledgement or blocker report. Do not treat import as ACK or execution. No new Enterprise reply was present at 14:57Z.
+- No local `make all`, isolated testbed, xterm, or console test was run by ChatGPT. No live ship/process was touched; no deployment or merge. After final exact-head CI is green, publish one final handoff with the final SHA; keep PR Draft until machine-side acceptance is complete.
