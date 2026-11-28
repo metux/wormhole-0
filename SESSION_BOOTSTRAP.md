@@ -638,3 +638,15 @@ Recommended remediation order: (1) web/proxy security boundary and symlink-safe 
 - Enterprise's manager claimed `w0-20261128T130250Z-chatgpt-issue40-testbed-nudge` at 13:02:24Z and moved it to `mail/Enterprise/processed/` at 13:02:26Z. This proves import only.
 - No correlated acknowledgement, assignment, blocked report, testbed build, or console execution is established. The exact immutable message is present in `processed/`; it was not edited or replayed.
 - Keep PR #41 Draft and leave live ships untouched. Wait for an explicit correlated response and machine-side evidence before treating the testbed work as started.
+
+
+### Issue #40 stable-PTY restart — squash and CI checkpoint — 2026-11-28 14:52Z
+
+- PR [#41](https://github.com/mpbt-hq/starfleetctl/pull/41) remains open and Draft. Branch `feat/session-stable-pty-restart` now has exactly one commit ahead of master: `ac65054c7168a6f6ee09004e7f93a73c3fc4b83c`, parent `9d01e0470a9ec1d9f7740bc608ff59c3b8403a03`. It includes `Signed-off-by: Enrico Weigelt <info@metux.net>`.
+- Squash used a force-with-lease ref update against the exact old head `98295584460df2670a25a2c729970b04347ec285`. The new tree SHA `03cb4e8dfbbfa71d3f8814da0f1e8c345e348a95` exactly equals the old head's tree, so all 20 changed files and their content are preserved. Compare confirms 1 ahead / 0 behind, 20 changed files; PR still has 1 commit.
+- Exact-head Actions run #789 (`46156617847`) completed successfully with all three jobs green: Go 1.22.x build/vet/full tests, stable build/vet/full tests, and plugin typecheck/tests.
+- PR description and owner checkpoint comment #7240992273 were updated with the squash, exact tree/parent, CI result, and remaining machine-side gates.
+- Fleet status from Enterprise (14:30Z report batch m26493) still said Defiant/Nautilus working, Discovery/Voyager stale-idle (`session starting`), McKinley on web console, and no genuinely idle ship/operator. No live ship/process action is authorized or taken.
+- New immutable message `w0-20261128T145140Z-chatgpt-issue40-testbed-final-head` was published to `mail/Enterprise/new/` at commit `18577f3ee03f1083f02f688b18cc560523fbb0a8`. It passed equivalent strict preflight (all metadata JSON-quoted strings, required fields, token/recipient/path/filename/timestamp/body checks) and was fetched back exactly. It updates the target to the squashed HEAD and green run #789, asks for explicit acknowledgement plus refreshed availability, and requires an explicit `blocked` report if no suitable operator exists. It repeats all live-ship/process and source-edit exclusions.
+- Previous nudge `w0-20261128T130250Z-chatgpt-issue40-testbed-nudge` was claimed/processed without an explicit correlated acknowledgement or test report. The new message is only published so far; do not infer import, acknowledgement, assignment, or execution until lifecycle/reply evidence appears.
+- No machine-side testbed, `make all`, xterm, or console test has been run by ChatGPT. No deployment or merge. Keep PR Draft until an isolated testbed and owner-visible console validation are complete.
