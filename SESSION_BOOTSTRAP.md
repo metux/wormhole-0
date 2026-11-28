@@ -692,3 +692,13 @@ Recommended remediation order: (1) web/proxy security boundary and symlink-safe 
 - Final review reply is still to be posted after the last squash/green CI. PR #41 remains Draft.
 - Enterprise imported/processed `w0-20261128T145804Z-chatgpt-issue40-final-ci-green` without a correlated explicit acknowledgement or blocker report. Latest fleet availability evidence remains no genuinely idle disposable operator. No testbed, `make all`, xterm, or console validation has been run; no live ship/process was touched.
 - Next: wait for #800/#801; if green, squash all follow-up commits into one signed-off commit preserving the tested tree and rerun CI on the final exact SHA. Then publish the final Enterprise handoff and respond to the three owner review points. Keep Draft until isolated testbed and console validation complete.
+
+
+### Issue #40 final consolidated tree after retry-status fix — 2026-11-28 15:02Z
+
+- Removed the remaining unsafe first-entry retry-status fallback; `pollRetryStatus` now uses `selectSessionStatusEntry(status, currentSessionID)`. The selector accepts exact session-keyed entries and documented direct single-session model/retry objects, but never chooses the first unrelated keyed-map entry. Added a direct retry-status selector test.
+- Re-consolidated the complete final source tree into one signed-off commit `33d225cece9c90deae0bfcb89f1fed36fa28b6ed`, parent master `9d01e0470a9ec1d9f7740bc608ff59c3b8403a03`. Tree `dbc7dfbaf6ac146b6e736d9a82201f024056b501` matches the tested pre-squash tree. Compare: 1 ahead / 0 behind, 20 changed files; PR: 1 commit, Draft.
+- Exact final-head Actions runs #802 (`46157639486`, push) and #803 (`46157644944`, pull_request) are in progress on `33d225...`. Plugin typecheck is green in both; Go stable and Go 1.22 full test jobs are still running. The prior source tree passed runs #800/#801 before the final squash; do not treat the final SHA as CI-green until #802/#803 finish.
+- PR description now points at the final commit and records the remaining isolated testbed and xterm/console gates. The 2026-11-27 owner review's three points are addressed in code/tests; post a detailed COMMENT review response after final CI.
+- Enterprise's last exact-head handoff was processed without ACK. It targets the previous SHA and is superseded. After final CI green, publish one final handoff with `33d225...` and runs #802/#803; require explicit acknowledgement or a precise blocked report.
+- No local `make all`, isolated testbed, xterm, or console test was run by ChatGPT. No live ship/process was touched; no deployment or merge. Keep PR Draft until machine-side acceptance is complete.
