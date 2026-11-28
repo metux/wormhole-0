@@ -825,3 +825,11 @@ The owner explicitly directed HDR to use FD passing exactly like DRI3. Use the e
 
 XCB/xcbproto is deferred. `X11Libre/go-x11proto` is the protocol experiment/testbed; all prototype code and test programs are Go. Current master `e2c8cbf10b6d402978ed5d31ea6b9af3993e353e` has no SCM_RIGHTS implementation in `proto/core/X11Conn`, so the next engineering task is a Go-native FD send/receive API following the DRI3 model, then HDR protocol and integration test programs. The documented `staging` branch was absent on 2026-11-28; a dedicated staging branch is being restored from current master before implementation. Do not modify XCB repositories in this phase.
 
+
+
+### 2026-11-28 — Go testbed branch availability
+
+`X11Libre/go-x11proto` master is `e2c8cbf10b6d402978ed5d31ea6b9af3993e353e`. Current refs were enumerated; the documented `staging` branch is absent. The GitHub integration's `create_branch` operation to restore `staging` from master was rejected with HTTP 403 (`Resource not accessible by integration`). No go-x11proto source was changed. Do not commit the HDR testbed to master or an unrelated WIP branch. Await owner restoration of `staging` or explicit authorization to use another branch.
+
+Current source facts: `proto/core/X11Conn` stores a generic `net.Conn`; request writes use `conn.Write()`, and `readLoop()` consumes the stream with `io.ReadFull()`. There is no SCM_RIGHTS implementation. A Go implementation must use the Unix-domain connection path and preserve the ordinary X11 connection-level FD FIFO semantics, without adding HDR-specific transport guarantees.
+
