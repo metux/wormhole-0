@@ -817,3 +817,11 @@ Both .chatgpt/skills/xserver-development/SKILL.md and .claude/skills/nvidia-abi/
 2. Keep #4240 Draft pending owner decision even after CI is green.
 3. Continue the Stage-1 design only: separate per-output mode/configuration from frame-associated final metadata; do not implement until the owner selects the API and metadata authority.
 4. Preserve the current HDR boundary: no generic Xtrans/DRI3 changes, no changes to legacy NVIDIA ABI accommodations, and no rendering/KMS HDR behavior as part of Stage 0.
+
+
+## 2026-11-28 — Owner decision: DRI3 FD semantics and Go testbed
+
+The owner explicitly directed HDR to use FD passing exactly like DRI3. Use the existing Xtrans connection FIFO and DIX `SetReqFds()` / `ReadFdFromClient()` and `WriteFdToClient()` patterns. Do not add HDR-only request-bounded parsing, per-read FD accounting, output flush/retry logic, special EAGAIN/partial-write handling, or additional transport tests beyond the established DRI3 contract. Do not change generic Xtrans/DIX or legacy DRI3 behavior for HDR. The source-level ordering scenario in spec §30.41 is not an HDR blocker; it is superseded by the owner's decision in §30.42.
+
+XCB/xcbproto is deferred. `X11Libre/go-x11proto` is the protocol experiment/testbed; all prototype code and test programs are Go. Current master `e2c8cbf10b6d402978ed5d31ea6b9af3993e353e` has no SCM_RIGHTS implementation in `proto/core/X11Conn`, so the next engineering task is a Go-native FD send/receive API following the DRI3 model, then HDR protocol and integration test programs. The documented `staging` branch was absent on 2026-11-28; a dedicated staging branch is being restored from current master before implementation. Do not modify XCB repositories in this phase.
+
