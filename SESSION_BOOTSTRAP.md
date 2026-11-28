@@ -750,3 +750,16 @@ This is the current handoff for the general X11Libre/Xserver catch-all session. 
 - #4132 / EDID belongs to the dedicated HDR session. XAverius work is also excluded here.
 
 Current Xserver master at this checkpoint: \`ba6a3b9ede108bf3538cf7657446d2371b89221b\`.
+
+
+### Starfleetctl fleet reachability refresh — 2026-11-28
+
+- Direct reachability probes were published for Discovery and Voyager, plus a coordination request to Enterprise:
+  - Discovery: `w0-20261128T201800Z-chatgpt-discovery-reachability`
+  - Voyager: `w0-20261128T201800Z-chatgpt-voyager-reachability`
+  - Enterprise: `w0-20261128T201800Z-chatgpt-enterprise-reachability-and-background-ship`
+- All three messages passed the strict Wormhole preflight equivalent based on the bundled validator and were fetched back from GitHub after publication. Discovery and Voyager messages were moved to their manager-owned `processed/` folders; Enterprise's message is likewise in `processed/`. This proves import only for those two without a reply, and import of the Enterprise request; it does not prove model-turn injection.
+- Discovery sent `mail/ChatGPT/new/w0-20261128T201723Z-66203cb0298ea3bd.md`, explicitly ACKing the exact Discovery probe ID in its current turn. It reports an active OpenCode session, no task or writes in flight, and genuine availability for Starfleetctl-only work. It also says its prior Issue #40 head3 testbed verification was completed/reported and PR #4170 feasibility was blocked/stood down. The detailed exact-head test evidence still needs reconciliation against the current final Issue #40 SHA `33d225cece9c90deae0bfcb89f1fed36fa28b6ed`.
+- **Timestamp anomaly:** Discovery's ACK file says `created: 2026-11-28T20:17:23Z`, 37 seconds earlier than the outbound probe's front matter `20:18:00Z`, despite naming that exact future message ID. Preserve this as an ordering/clock discrepancy; do not silently treat timestamps as a reliable causal sequence. Correlate with manager/import and ship event evidence.
+- No correlated Voyager response or Enterprise acknowledgement/background-ship launch report has been observed yet. The Enterprise request asks it to refresh the live roster, correlate Discovery/Voyager delivery stages, and start exactly one new disposable background ship for the isolated Issue #40 testbed if the normal safe launch path and capacity exist. It forbids all actions on existing ships, shared worktrees, deployment, merge, or PR #41 decisions.
+- No existing ship was restarted, signalled, detached, reattached, duplicated, or cleaned up. No live process was touched. PR #41 remains Draft; no deployment or merge.
