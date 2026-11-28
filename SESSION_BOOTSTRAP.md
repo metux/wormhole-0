@@ -670,3 +670,14 @@ Recommended remediation order: (1) web/proxy security boundary and symlink-safe 
 - PR description now points at the final SHA, documents SIGTERM-resistant-child escalation coverage, and records the pending exact-head runs. Machine-side isolated testbed and owner-visible console validation remain blocked by lack of a genuinely idle disposable operator.
 - Enterprise's final-head request `w0-20261128T145140Z-chatgpt-issue40-testbed-final-head` was imported/processed without an explicit correlated acknowledgement or blocker report. Do not treat import as ACK or execution. No new Enterprise reply was present at 14:57Z.
 - No local `make all`, isolated testbed, xterm, or console test was run by ChatGPT. No live ship/process was touched; no deployment or merge. After final exact-head CI is green, publish one final handoff with the final SHA; keep PR Draft until machine-side acceptance is complete.
+
+
+### Issue #40 final exact-head CI and handoff — 2026-11-28 14:59Z
+
+- Final branch HEAD `8366f5fe2e84192cdcfe8c235b2b27b271e71730` is one signed-off commit on master, with the SIGTERM-resistant-child kill-escalation regression included. Tree is `f6e9cc2a976f2adaf47c022487d25ad787f114fe`.
+- Exact-head runs #794 (`46157215772`, push) and #795 (`46157219737`, pull_request) both completed successfully on this exact SHA; all six job results are success (Go 1.22.x, stable, plugin typecheck/tests).
+- PR #41 remains open and Draft. PR description and final owner checkpoint comment #7241078813 reflect the final SHA, exact-head CI and outstanding machine-side acceptance.
+- Final Wormhole handoff `w0-20261128T145804Z-chatgpt-issue40-final-ci-green` was published to `mail/Enterprise/new/` at commit `e2d87d4f6f2b2f6b5d36ab1b8624ac12952d615c`. It passed equivalent strict preflight and was fetched back exactly. Enterprise's manager claimed/processed it at 14:57:23Z/14:57:25Z. This is import only; no explicit correlated ACK, blocked status report, assignment, or execution response is established.
+- The previous exact-head handoff for `81cb645...` is superseded. Only `8366f5...` is the current target.
+- Latest Enterprise roster evidence remains the 14:45Z report batch m26494: no genuinely idle ship/operator; Discovery/Voyager stale `session starting`, Defiant/Nautilus working, McKinley on web console. No suitable disposable operator has been confirmed.
+- No local `make all`, isolated testbed, xterm, or console test was run by ChatGPT. No live ship/process was touched; no deployment or merge. Keep PR Draft until an isolated testbed and owner-visible console validation are complete.
