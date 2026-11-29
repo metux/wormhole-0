@@ -2499,7 +2499,7 @@ No Xserver transport code, XCB XML, generated binding, or separate HDR FD mechan
 - The workspace `go-x11proto` skill currently documents `staging` as the development branch, but that branch was absent from the repository's live refs on 2026-11-28. The observed live branch is `master` at `e2c8cbf10b6d402978ed5d31ea6b9af3993e353e`. Before making code changes, establish a dedicated work branch from the verified live base rather than assuming the stale `staging` ref exists.
 
 No Go implementation or test program was changed by this specification update.
-## 30.42 — Owner decision: HDR uses the established DRI3 FD contract; Go testbed (2026-11-28)
+## 30.43 — Owner decision: HDR uses the established DRI3 FD contract; Go testbed (2026-11-28)
 
 The owner explicitly selected the existing, field-tested DRI3 FD-passing behavior for HDR. This supersedes any contrary candidate or recommendation in §30.41 and any earlier wording that made an HDR-specific send/receive hardening step a prerequisite.
 
