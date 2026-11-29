@@ -2510,3 +2510,73 @@ The owner explicitly selected the existing, field-tested DRI3 FD-passing behavio
 - The Go testbed is not a change to the X11 wire contract by itself. Final extension opcodes, request/reply layouts and version negotiation remain subject to the HDR protocol design and owner review. No xcbproto XML or libxcb binding is to be created at this stage.
 
 Implementation boundary: use the existing DRI3 Xserver call pattern; build Go client-side protocol support and executable/integration tests in go-x11proto. Keep Xserver-core changes limited to code demonstrably required for HDR beyond the already established DRI3 APIs.
+## 30.44 — Present-to-KMS output metadata integration audit (2026-11-29)
+
+Source audit against `X11Libre/xserver:master` at
+`ba6a3b9ede108bf3538cf7657446d2371b89221b`. This records verified integration
+points and a design recommendation only. It does not select the public output
+configuration API or freeze a protocol/API.
+
+### Verified presentation path
+
+- The modesetting Present hook `ms_present_flip()` in
+  `hw/xfree86/drivers/video/modesetting/present.c` calls
+  `ms_do_pageflip()` for a real pixmap flip. The Present request serial is
+  consumed by the Present core before this DDX hook; the DDX pageflip callback
+  receives its internal event ID, not the original client serial.
+- `ms_do_pageflip()` in `pageflip.c` queues one flip for each active CRTC.
+  `do_queue_flip_on_crtc()` calls `drmmode_crtc_flip()`.
+- In atomic mode, `drmmode_crtc_flip()` currently creates an atomic request,
+  adds the primary-plane properties through `plane_add_props()`, and commits
+  that request with `DRM_MODE_ATOMIC_NONBLOCK`. It does not currently add
+  connector colorspace, max-bpc or HDR metadata properties.
+- The existing `connector_add_prop()` helper can add a connector property to
+  an atomic request. The atomic modeset path already uses it for connector
+  state, so the page-flip request is a concrete place where the matching
+  connector color state and HDR metadata could be committed with the new
+  framebuffer.
+- TearFree needs separate handling in the same design: Present may enqueue a
+  fake flip with a NULL pixmap. The later physical flip is performed by
+  `ms_do_tearfree_flip()`, which also reaches `do_queue_flip_on_crtc()`.
+  Metadata must therefore follow the actual physical flip, not be consumed
+  merely when the fake Present event is queued.
+
+### Design consequences
+
+1. Keep persistent per-output requested colorspace and max-bpc separate from
+   per-frame HDR metadata. Sink EDID capability is neither of these.
+2. Apply connector colorspace, max-bpc and the matching HDR metadata blob in
+   the same atomic request as the framebuffer/plane state for the physical
+   presentation. Do not update metadata in a separate ioctl before or after
+   the flip.
+3. A compositor metadata update must be associated with the exact Present
+   operation/frame. A mutable per-output “latest metadata” slot is unsafe:
+   queued or asynchronous flips could otherwise pick up metadata belonging to
+   a later frame. A candidate is a new extension request keyed by the
+   compositor client, window and Present serial, with Present-core plumbing
+   that captures the immutable metadata into the scheduled flip state. An
+   alternative is a new extension operation that submits metadata and the
+   presentation as one server-side operation. Neither wire/API option is
+   selected yet.
+4. The captured metadata must survive the multi-CRTC fan-out and TearFree
+   deferral. It must be applied on each physical CRTC commit to the connector
+   set actually attached to that CRTC. Clone outputs may share one framebuffer
+   while retaining per-connector colorspace/max-bpc properties.
+5. The same staged output state must be preserved or explicitly cleared by
+   ordinary modesets, DPMS, output disable, unflip and hotplug paths, as
+   already required by §30.39. A failed atomic commit must not publish the
+   new metadata as effective state.
+
+### Remaining validation
+
+Before implementation, trace the Present-core scheduling object from
+`present_pixmap()` through flip completion/abort and confirm where a
+client/serial-keyed metadata record can be attached without changing the
+legacy Present wire ABI. Test normal page flips, queued flips, multi-CRTC
+extended desktop, clone outputs, TearFree real/fake flips, unflip, DPMS and
+hotplug. Verify DRM blob lifetime across nonblocking commits and abort paths.
+
+The owner decision gate in §§9.2–9.3 and §30.39 remains open. No Xserver source
+code, RandR property ABI, Present wire ABI or HDR extension wire ABI was
+changed by this audit.
+
