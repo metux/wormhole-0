@@ -860,3 +860,12 @@ Current source facts: `proto/core/X11Conn` stores a generic `net.Conn`; request 
 2. Continue Go-only protocol/testbed work. XCB/xcbproto remains deferred.
 3. Final HDR wire ABI and integration remain open owner gates: source-description attachment scope/inheritance (§6.3), compositor opt-in/fallback (§10), RandR output colorspace/bpc/EOTF configuration (§9.2), and final composed-frame metadata authority/policy (§9.3). Do not silently choose these or implement a frozen wire ABI before they are resolved.
 4. Keep Xserver-core changes limited to demonstrably necessary HDR work; use the existing DRI3/Xtrans FD FIFO unchanged. No generic Xtrans/DIX hardening or HDR-specific FD transport is authorized by the current decision.
+
+
+## 2026-11-30 18:20Z — PR #11 exact-head push CI completed
+
+Correction/update to the previous checkpoint:
+
+- go-x11proto PR #11 current head remains `ec459b6d5eef96d4e3a1ab5d73f438b65214c112`, one commit, four files, Draft/open.
+- Exact-head push workflow run `46482242765` completed successfully: build, gofmt, go vet, unit tests, XTS against Xvfb and XTS against Xephyr all passed.
+- Exact-head pull-request workflow run `46482260821` is still queued. Keep PR #11 Draft until that run completes and the owner reviews/approves the change. No merge authorization has been given.
