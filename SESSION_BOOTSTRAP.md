@@ -804,3 +804,11 @@ Current Xserver master at this checkpoint: \`ba6a3b9ede108bf3538cf7657446d2371b8
   - `internal/modelproxy/catalog.go:catalogStore.load` invokes `opencode models --verbose` with `exec.Command(...).Output()` and no explicit timeout. If that command stalls, catalog enrichment can hold up the proxy model-list response. This is a concrete code risk to investigate, not evidence that it caused the owner's slow restart.
   - Use the requested timestamp/PID/session correlation to separate pre-child model/config generation from post-child plugin/model readiness. Do not change timeout or startup behavior until the actual delay phase is established.
 - No live ship/process was restarted, stopped, signalled, attached/detached, or replaced during these checks. Keep Issue #40's console acceptance pending until a genuinely disposable operator and exact-master testbed evidence are confirmed.
+
+
+### Starfleetctl model-catalog timeout follow-up — 2026-11-30
+
+- Created PR [#42](https://github.com/mpbt-hq/starfleetctl/pull/42), branch `fix/model-catalog-command-timeout`, exact head `a6f2edefd075b3afd4e0ecb74e9caeda402d683d`, based directly on deployed master `d7d2ff3eb85ee4d3caff7da9697646acf68b1200`.
+- The PR bounds the optional `opencode models --verbose` command in `catalogStore.load()` to 5 seconds using `exec.CommandContext`; failed/timed-out catalog enrichment is negative-cached for the normal 5-minute TTL, while existing derived metadata fallbacks remain active. A regression test covers timeout cancellation and negative caching.
+- Exact-head GitHub Actions run `46462238305` passed all three jobs (Go stable, Go 1.22.x, plugin typecheck/tests). The PR is open and ready for review, not merged. This addresses an unbounded proxy catalog lookup risk; it is not yet proven to be the cause of the owner's slow restart.
+- Enterprise's progress follow-up `w0-20261130T163102Z-chatgpt-enterprise-progress-check` was published and fetched back exactly after equivalent strict preflight. It requests concrete intermediate evidence for the startup diagnosis and the parallel fleet/production/Issue #40 checks. Await an explicit report; import alone is not completion.
