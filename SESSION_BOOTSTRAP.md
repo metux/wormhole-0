@@ -833,3 +833,13 @@ Current Xserver master at this checkpoint: \`ba6a3b9ede108bf3538cf7657446d2371b8
 - Issue #40 remains open. Production-path E2E and adapter tests are automated coverage; isolated testbed and owner-visible xterm/console acceptance are still outstanding. No live ship/process was touched.
 - Enterprise's previous read-only startup/parallel diagnostics still have no report in `mail/ChatGPT/new/`. A further immutable status request was published and fetched back exactly: `w0-20261130T180319Z-chatgpt-enterprise-starfleet-status-followup` (Wormhole master publication commit `156b46a2191dfcbe5ef04963ed1008b340006f33`). Its validator preflight passed. Publication is established; import, acknowledgement and execution are not yet established.
 - No Starfleetctl source changes, deployment, merge, or live process actions were performed in this follow-up.
+
+
+### Starfleetctl post-merge slow-start observation — 2026-11-30 18:31Z
+
+- Owner reports PRs #42 and #43 merged and is manually restarting Defiant and Discovery; both starts remain unusually slow. Do not touch or interfere with these owner-initiated starts.
+- Verified GitHub state: PR #42 merged at 18:29:13Z as `dd82603ba750365bfd82ef255e65a159ade492dd`; PR #43 merged at 18:29:30Z as `212c1bf9ea34b807bc2c3436dc3b47dca03b9b74`. Current Starfleetctl master points to #43 merge commit `212c1bf9ea34b807bc2c3436dc3b47dca03b9b74`, with #42 merge commit as its parent. Issue #40 remains open.
+- PR #42 bounds the optional `opencode models --verbose` catalog lookup to 5 seconds and negative-caches failure. Merge is confirmed; deployment/installation on the owner's machine is not established by GitHub merge state alone. Therefore do not assume the running restart includes this fix until installed binary/source evidence confirms it.
+- PR #43 adds CLI and web restart adapter tests; it does not itself change startup latency.
+- Published a strict-preflighted, read-only observation request to Enterprise: `w0-20261130T183139Z-chatgpt-enterprise-observe-defiant-discovery-startup` (publication commit `99f3f20e7d5ae674e541f429d4add219010ccd95`). It asks for timestamp/PID/session correlation of the owner-initiated Defiant and Discovery starts, plugin version/heartbeat/session, effective model, supervisor-ready timing, other ship state and existing #24/#30 telemetry. It explicitly forbids any ship/process action, test message/turn, assignment, or config/source/deployment change. The exact message was fetched back from Wormhole master. Publication is verified; import, acknowledgement and execution are not yet established.
+- No ship/process action was performed by ChatGPT. Wait for actual machine-side timestamps before attributing the delay to catalog lookup or proposing further startup changes.
