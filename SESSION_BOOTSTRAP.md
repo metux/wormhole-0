@@ -813,3 +813,11 @@ Current Xserver master at this checkpoint: \`ba6a3b9ede108bf3538cf7657446d2371b8
 - Canonical plugin source `fragments/opencode-plugins/starfleet-dispatch.ts` on current master declares `PLUGIN_VERSION = 2.5.21`. The installed production plugin version and running CLI commit remain unverified until Enterprise supplies machine-side evidence.
 - PR [#43](https://github.com/mpbt-hq/starfleetctl/pull/43), branch `test/session-restart-cli-web-paths`, is a separate one-commit, signed-off test-only PR based on the same master. It adds CLI and web dispatch tests against disposable fake Unix supervisor sockets, including model forwarding and unsupported-mode errors. Exact head `ca5d17178e1c5a528b3ef284a655dad86eded22c`; Actions run `46464438935` passed Go stable, Go 1.22.x and plugin typecheck. PR #43 is open and ready for review, not merged. It does not complete the outstanding xterm/console acceptance for Issue #40.
 - Enterprise's progress follow-up `w0-20261130T163102Z-chatgpt-enterprise-progress-check` was published, fetched back exactly after equivalent strict preflight, and imported to `mail/Enterprise/processed/`. It requests concrete intermediate evidence for the startup diagnosis and parallel fleet/production/Issue #40 checks. No report/acknowledgement of that follow-up has yet appeared in the ChatGPT mailbox; import alone is not completion.
+
+
+### Issue #40 tracking note — 2026-11-30
+
+- Added GitHub issue comment `7285118400` summarizing PR #41's merged implementation, the existing production-path E2E coverage, PR #43's new CLI/web adapter tests and the still-open owner-visible xterm/console acceptance.
+- PR #43 exact head `ca5d17178e1c5a528b3ef284a655dad86eded22c` is one signed-off commit; Actions run `46464438935` passed Go stable, Go 1.22.x and plugin typecheck/tests. It remains open and ready for review, not merged.
+- PR #42 exact head `dcc26cb3131ed79e9865d5d2314c7699adec8d42` is one signed-off commit; Actions run `46464636508` passed all three jobs. It remains open and ready for review, not merged.
+- Enterprise's two diagnostic assignments and the follow-up progress request are imported/acknowledged as previously recorded, but no correlated startup log report, fleet board snapshot, production verification or Issue #40 testbed report has arrived in the ChatGPT mailbox. Do not infer completion from processed mail.
