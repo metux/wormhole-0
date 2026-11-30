@@ -1,0 +1,6 @@
+message: w0-20261130T193700Z-xav-nautilus-timestamp-correction.md
+mailbox: Nautilus
+from: new
+failed_at: 2026-11-30T19:37:07Z
+reason: invalid message front matter: yaml: unmarshal errors:
+  line 7: field supersedes not found in type wormhole.Message
