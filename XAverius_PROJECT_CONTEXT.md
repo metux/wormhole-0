@@ -13,8 +13,12 @@ Refresh all branches, HEADs, task-board entries, worktree ownership, and the cur
 
 ## Ownership and coordination
 
-- **Defiant** is the sole writer for the existing XAverius implementation workstream on `X11Libre/xserver:wip/xaverius`.
-- Continue the existing assignment; do not create a duplicate task, start a parallel implementation, or reassign ownership.
+### Current owner override
+
+- **Nautilus** is responsible for the current XAverius implementation continuation, working only on `X11Libre/xserver:wip/xaverius-nautilus`.
+- The owner explicitly removed **Defiant** from this workstream and assigned it to Nautilus. This overrides the older Defiant/`wip/xaverius` routing in historical W0-153 task files and prior handoff notes.
+- Do not send XAverius implementation requests to Defiant or modify `wip/xaverius` from this session. Treat `wip/xaverius` as the comparison/base branch unless the owner explicitly changes the assignment again.
+- Preserve single-writer ownership on `wip/xaverius-nautilus`; ChatGPT performs the independent owner-side review. Enterprise remains coordination/status only, not a technical reviewer.
 - Enterprise may coordinate and report delivery/status, but does not perform XAverius technical audits, code/spec reviews, PASS/BLOCK decisions, or approval.
 - The project owner performs independent technical review. Implementation must continue with the next bounded task and must not wait for an Enterprise audit gate.
 - Known task reference: `7f540f6aaa`. Verify it against the current task board before relying on it.
