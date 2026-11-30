@@ -821,3 +821,15 @@ Current Xserver master at this checkpoint: \`ba6a3b9ede108bf3538cf7657446d2371b8
 - PR #43 exact head `ca5d17178e1c5a528b3ef284a655dad86eded22c` is one signed-off commit; Actions run `46464438935` passed Go stable, Go 1.22.x and plugin typecheck/tests. It remains open and ready for review, not merged.
 - PR #42 exact head `dcc26cb3131ed79e9865d5d2314c7699adec8d42` is one signed-off commit; Actions run `46464636508` passed all three jobs. It remains open and ready for review, not merged.
 - Enterprise's two diagnostic assignments and the follow-up progress request are imported/acknowledged as previously recorded, but no correlated startup log report, fleet board snapshot, production verification or Issue #40 testbed report has arrived in the ChatGPT mailbox. Do not infer completion from processed mail.
+
+
+
+### Starfleetctl follow-up — 2026-11-30 18:03Z
+
+- Independently reviewed the complete PR diffs for [#42](https://github.com/mpbt-hq/starfleetctl/pull/42) and [#43](https://github.com/mpbt-hq/starfleetctl/pull/43) against deployed master `d7d2ff3eb85ee4d3caff7da9697646acf68b1200`.
+- PR #42: bounded optional `opencode models --verbose` catalog lookup. Diff review found no correctness blocker: timeout is enforced with `exec.CommandContext`, failures/timeouts are negative-cached for the normal TTL, and derived metadata fallbacks remain. Latest exact-head CI run `46464650053` passed on `dcc26cb3131ed79e9865d5d2314c7699adec8d42`.
+- PR #43: direct CLI and web restart adapter tests using disposable fake Unix sockets. Diff review found no correctness blocker; the web test follows the actual `apiShipDispatch` → `apiShipRestart` → `session.RestartShip` path and asserts model forwarding. Latest exact-head CI run `46464451691` passed on `ca5d17178e1c5a528b3ef284a655dad86eded22c`.
+- Both PRs remain open, non-draft, mergeable, and not merged. This was an independent diff review, not a formal GitHub approval. Owner retains merge authority.
+- Issue #40 remains open. Production-path E2E and adapter tests are automated coverage; isolated testbed and owner-visible xterm/console acceptance are still outstanding. No live ship/process was touched.
+- Enterprise's previous read-only startup/parallel diagnostics still have no report in `mail/ChatGPT/new/`. A further immutable status request was published and fetched back exactly: `w0-20261130T180319Z-chatgpt-enterprise-starfleet-status-followup` (Wormhole master publication commit `156b46a2191dfcbe5ef04963ed1008b340006f33`). Its validator preflight passed. Publication is established; import, acknowledgement and execution are not yet established.
+- No Starfleetctl source changes, deployment, merge, or live process actions were performed in this follow-up.
