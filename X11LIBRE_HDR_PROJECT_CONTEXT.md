@@ -833,3 +833,30 @@ XCB/xcbproto is deferred. `X11Libre/go-x11proto` is the protocol experiment/test
 
 Current source facts: `proto/core/X11Conn` stores a generic `net.Conn`; request writes use `conn.Write()`, and `readLoop()` consumes the stream with `io.ReadFull()`. There is no SCM_RIGHTS implementation. A Go implementation must use the Unix-domain connection path and preserve the ordinary X11 connection-level FD FIFO semantics, without adding HDR-specific transport guarantees.
 
+
+
+## 2026-11-30 — Go testbed FD path and current HDR checkpoint
+
+### go-x11proto
+
+- PR [#7](https://github.com/X11Libre/go-x11proto/pull/7) was merged after exact-head CI passed. It is the one-commit request-side implementation `ab281f1d4a4adbfc2d05d15a591b6b0eeb42e55a`; master now points at rebase merge commit `af7e568c1df0828f8198f743a50657642119bbc3`.
+- PR [#11](https://github.com/X11Libre/go-x11proto/pull/11) is Draft/open, one commit, four files, based directly on that master. Current head: `ec459b6d5eef96d4e3a1ab5d73f438b65214c112`.
+- #11 adds the client-side receive half: Unix `ReadMsgUnix` collects SCM_RIGHTS into a connection-level FIFO, and `X11Conn.ReadFDs(count)` consumes the next descriptors in protocol order. It deliberately does not associate descriptors with request/reply sequence numbers and does not add HDR-specific framing, matching the owner's DRI3/Xtrans decision in §30.43.
+- Returned descriptors belong to the caller and must be closed. Unconsumed descriptors are closed when the X11 connection closes. Non-Unix transports report FD reception as unsupported.
+- Tests cover multiple descriptors in one SCM_RIGHTS group, FIFO order across writes, receipt through the real X11Conn read loop and a synthetic reply, insufficient-count non-consumption, invalid counts, and cleanup through X11Conn.Close().
+- Exact-head push CI run `46482242765` and PR CI run `46482260821` are queued at this checkpoint. Earlier superseded heads had passing unit/XTS jobs but lint failed only because of excess blank lines in the new test file; the current head removes those extra blank lines. Do not claim current-head CI green until these exact runs finish.
+- The documented `staging` branch is still absent. A dedicated branch `feat/unix-fd-receive` was created from verified master after the owner's instruction to continue the testbed work; no work was committed to master or an unrelated WIP branch.
+
+### Xserver Stage 0
+
+- Xserver master: `ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`.
+- PR [#4240](https://github.com/X11Libre/xserver/pull/4240) remains Draft/open, one commit, six files, current head `6ceb203033a8e5f344e8bd77a6679a640e672752`, based directly on current master.
+- Exact-head workflow run `46414221203` (#21792) completed with all required build, unit/ASan, ABI, Valgrind/pyxtest, driver/platform and DCO jobs successful; Arch, Cygwin and macOS matrix jobs were skipped. PR body now records this exact-head validation.
+- Scope remains read-only, length-aware EDID/CTA/HDR sink capability parsing. It does not enable output mode selection, KMS metadata, client protocol or rendering. Do not merge without explicit owner approval.
+
+### Next work and boundaries
+
+1. Finish reviewing PR #11 when its exact-head CI completes; keep it Draft until the current head is green and reviewed. Do not merge without explicit owner approval.
+2. Continue Go-only protocol/testbed work. XCB/xcbproto remains deferred.
+3. Final HDR wire ABI and integration remain open owner gates: source-description attachment scope/inheritance (§6.3), compositor opt-in/fallback (§10), RandR output colorspace/bpc/EOTF configuration (§9.2), and final composed-frame metadata authority/policy (§9.3). Do not silently choose these or implement a frozen wire ABI before they are resolved.
+4. Keep Xserver-core changes limited to demonstrably necessary HDR work; use the existing DRI3/Xtrans FD FIFO unchanged. No generic Xtrans/DIX hardening or HDR-specific FD transport is authorized by the current decision.
