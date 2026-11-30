@@ -869,3 +869,10 @@ Correction/update to the previous checkpoint:
 - go-x11proto PR #11 current head remains `ec459b6d5eef96d4e3a1ab5d73f438b65214c112`, one commit, four files, Draft/open.
 - Exact-head push workflow run `46482242765` completed successfully: build, gofmt, go vet, unit tests, XTS against Xvfb and XTS against Xephyr all passed.
 - Exact-head pull-request workflow run `46482260821` is still queued. Keep PR #11 Draft until that run completes and the owner reviews/approves the change. No merge authorization has been given.
+
+
+## 2026-11-30 18:22Z — PR #11 exact-head CI fully green
+
+- go-x11proto PR #11 head `ec459b6d5eef96d4e3a1ab5d73f438b65214c112` remains Draft/open, one commit, four files, directly based on master `af7e568c1df0828f8198f743a50657642119bbc3`.
+- Exact-head push run `46482242765` and exact-head pull-request run `46482260821` both completed successfully. Each passed build, gofmt, go vet, unit tests, XTS against Xvfb and XTS against Xephyr.
+- The implementation is reviewed and the current exact-head CI is green. Keep PR #11 Draft until the owner decides to move it to review/merge; no merge was requested or performed.
