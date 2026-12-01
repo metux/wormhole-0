@@ -5063,3 +5063,104 @@ was only used before the server starts was incomplete.
 This supersedes the earlier narrower assumption that runtime Screen deletion
 could be ignored. No Xserver source, Present wire ABI, driver-facing ABI or
 HDR extension ABI was changed.
+
+
+
+## 30.73 — Minimal event-queue architecture for dynamic GPU Screen removal (design proposal, 2026-12-01)
+
+Based on §§30.70–30.72, the following is the smallest coherent ownership
+split that handles ordinary regeneration and live platform GPU hot-unplug
+without keeping generation-bound callbacks alive.
+
+### Process-level event dispatch
+
+- Initialize the process-global queue exactly once. A later ScreenInit,
+  including a hotplugged GPU Screen, must never reinitialize/detach entries.
+- Use one process-global immutable `drmEventContext` (version 4, same static
+  handlers as current code) and register `SetNotifyFd()` with no Screen
+  closure. The callback should dispatch `drmHandleEvent(fd, &context)`
+  directly. This removes the first-Screen lifetime dependency for a shared
+  entity FD.
+- Keep the sequence allocator process-global and monotonic across Screen
+  add/remove and server generations. Do not reset it with the list.
+
+### Stable CRTC event-order state
+
+Replace event-handler dependence on `xf86CrtcPtr` /
+`drmmode_crtc_private_rec` with a stable event-order record owned by the
+modesetting entity/device lifetime. Key it by device-instance identity plus
+DRM CRTC ID (not CRTC ID alone). It holds at least:
+- 32-bit MSC wrap state (`msc_prev`, `msc_high`);
+- `next_msc` and pending queue-order state;
+- whether a live Screen/CRTC is currently attached for scheduling new waits;
+- an explicit device-instance generation so unplug/reprobe cannot accidentally
+  reuse stale MSC state when the kernel recycles object IDs.
+
+Each queue entry points to this stable state. While a Screen is live, a
+separate non-owning pointer may identify its current `xf86CrtcPtr` for
+submitting/rearming new vblank requests. During Screen close, cancel all
+unsubmitted logical waits and clear that live pointer. A late accepted event
+then updates/consumes the stable ordering state only; it must not dereference
+the removed Screen, ScrnInfo, modesettingRec or Present callback.
+
+If a new Screen attaches to the same still-live device instance and CRTC,
+reattach the live CRTC pointer to the existing state. Existing accepted
+events and new waits then share one MSC/order domain. If the device instance
+has ended, create a new state generation; do not merge recycled CRTC IDs.
+
+### Queue record split
+
+A queue entry should carry independent references to:
+- stable event-order state;
+- optional generation-bound logical callback payload, cancelled exactly once
+  at Screen close;
+- optional entity/device-owned physical transition record.
+
+Logical abort must not destroy the physical transition record. When the DRM
+event arrives, the handler consumes the event-order entry and updates the
+physical transition if still present; it invokes logical completion only if
+that callback is still live. The physical record may outlive the queue entry
+when its physical completion evidence is still missing.
+
+### No-screen / lost-event cases
+
+- If a Screen is removed while the shared FD remains active, keep the notifier
+  and process old accepted events using the stable state. No new waits are
+  submitted for a detached CRTC.
+- If the last Screen goes away and the notifier is removed, retain event and
+  physical records in the process-level owner. If a valid Screen/FD later
+  reattaches to the same device instance, re-register and resume dispatch.
+- If the originating event stream is actually lost or the device instance
+  ends before the event is observed, retire event-order placeholders only
+  when that stream's termination is known. Keep physical records quarantined
+  unless a fence or separately documented physical boundary resolves them.
+- No timeout, RMFB return, or Screen removal synthesizes completion.
+
+### Implementation sequence and focused regression tests
+
+1. Fix passed-FD descriptor accounting separately (see §30.71); do not mix
+   ownership of a passed duplicate with entity-owned shared descriptors.
+2. Make notifier callback/context process-stable and remove the Screen closure.
+3. Make global queue initialization one-time; preserve sequence allocation.
+4. Introduce stable per-device/per-CRTC event-order state and detach it from
+   Screen-owned objects.
+5. Split physical transition references from logical callback payloads.
+
+Tests:
+- Add a second GPU Screen while the first has queued kernel events; all old
+  queue entries remain reachable.
+- Remove the Screen that originally registered the shared-FD notifier while
+  another Screen remains; subsequent FD readiness is handled without touching
+  the removed Screen.
+- Deliver an accepted pageflip/vblank event after its Screen was removed;
+  MSC/order state updates, logical callback is not invoked, and physical
+  ownership is retained/released only according to its independent evidence.
+- Remove the last Screen, then reattach to the same still-live device instance;
+  old event records remain coherent and notifier is registered again.
+- Remove/reprobe a device with recycled CRTC IDs; the new device generation
+  does not consume old queue state.
+- Exercise ordinary server regeneration with pending events and multiple
+  Screens; no queue reset or callback UAF occurs.
+
+Proposal only. No Xserver source, Present wire ABI, driver-facing ABI or HDR
+extension ABI was changed.
