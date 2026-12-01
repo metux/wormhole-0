@@ -939,7 +939,7 @@ Select the v1 multi-CRTC policy before Present/KMS implementation:
 2. define independent per-CRTC outcomes, with explicit partial-success and reference-timestamp semantics; or
 3. refactor to one atomic DRM request spanning the relevant CRTCs/connectors.
 
-Recommendation remains option 1 for the first implementation unless the owner explicitly prefers the complexity of option 2 or 3. This is not yet an owner decision.
+Owner decision (2026-12-01): option 1 is selected for metadata-bearing Present v1. Exactly one active CRTC is required; see spec §30.50 and decision `decisions/2026-12-01--hdr-single-crtc-present-v1.md`. This policy is approved, but it does not authorize implementation.
 
 ## 2026-12-01 — metadata-bearing Present v1 policy decision
 
