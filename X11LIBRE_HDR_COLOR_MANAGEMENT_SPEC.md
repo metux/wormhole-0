@@ -5611,3 +5611,62 @@ use an independently reference-counted entity-owned CRTC record.
 Verification: commit diff reviewed; GitHub returned no CI status records or
 PR-triggered workflow runs. No local build/runtime test is claimed.
 Branch is 5 commits ahead / 0 behind master; PR #4240 remains untouched.
+
+
+
+## 30.82 — Entity event epochs and stale sequence retirement (2026-12-01)
+
+Implementation commits on `X11Libre/xserver:feature/hdr-color-management`:
+
+- `81e2d6f648485842ae445767e808367343e0ce41`
+  `modesetting: track DRM queue event epochs`
+- `0c5e6b7b1411cff7707d47864c3aa20f6cfc5dc4`
+  `modesetting: reset MSC scheduling for new event epochs`
+
+The entity now owns a nonzero 64-bit `event_epoch`; each queue record captures
+the epoch at submission. The epoch advances only when the last Screen using
+the entity detaches, after that Screen's logical queue callbacks have been
+aborted. This is intentionally a Screen/event-generation boundary, not a
+descriptor-number generation: passed and borrowed DRM streams may remain
+alive and deliver old events after a Screen is re-added.
+
+Queue behavior is now:
+
+- Abort, MSC update, queue completion and drain predicates match entity and
+  current epoch, not just the process-global 32-bit sequence.
+- Event dispatch matches the queue record's entity FD. If the matching record
+  belongs to an older epoch, it is removed/freed without dereferencing its
+  old CRTC pointer or invoking callbacks.
+- Sequence allocation remains process-global, skips zero, and now avoids
+  reusing any sequence still present in the queue, including stale records
+  from older epochs.
+- A new Screen event epoch resets each CRTC's `next_msc` scheduling marker
+  so a new wait cannot be coalesced into a stale kernel-queued event from a
+  detached Screen.
+- Queue records from old epochs do not keep the current entity drain blocked.
+
+This closes the stale-event/sequence-wrap gap for a final Screen detach and
+same-generation re-add. When one of several Screens sharing an entity closes,
+the epoch is not advanced; that Screen's queue entries are logically aborted,
+and the existing `randr_crtc` guard prevents re-arming against its detached
+RandR object.
+
+Limitations remain explicit:
+- Queue records still carry `xf86CrtcPtr` for events in the current epoch.
+  The implementation relies on the current Xorg CRTC object/driver-private
+  lifetime through Screen close; it is not yet a reference-counted stable
+  CRTC owner.
+- Physical scanout/FB/BO retirement remains separate and unimplemented.
+- A borrowed FD owner that replaces/closes its underlying stream without a
+  normal final Screen detach needs an explicit epoch invalidation hook.
+- Old-epoch records whose events will never arrive remain allocated until
+  the next server-generation queue reset; they no longer block drain or
+  match new sequences.
+
+Verification: source diff reviewed. GitHub returned no CI status records or
+PR-triggered workflow runs; no local build/runtime test is claimed.
+Branch is 7 commits ahead / 0 behind master. PR #4240 remains untouched.
+Required tests: final Screen close/re-add on passed FD with a late event;
+normal DDX-owned FD close/reopen with old queue entries; sequence wrap while
+an old-epoch record remains; shared entity with one Screen closing while
+another continues; new-epoch MSC wait not coalesced into an old pending event.
