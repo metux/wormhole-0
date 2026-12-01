@@ -1133,3 +1133,36 @@ A further source trace resolved part of the queue-generation ownership question:
   `9509f89d1b9a8d9c3b7614080fc36c62cde8fe5e`).
 
 No Xserver implementation or ABI changes were made.
+
+
+
+## 2026-12-01 — RMFB and entity-fd lifetime refinement (§§30.57–30.58)
+
+The accepted-pageflip design audit continued without changing Xserver code:
+
+- `drmmode_free_bos()` removes the newly assigned `drmmode->fb_id`, while
+  an outstanding flip separately tracks the previous framebuffer in
+  `flipdata->old_fb_id`. The normal completion path retires the old ID; the
+  abort path does not.
+- Linux RMFB removes the userspace FB handle and attempts to remove active
+  atomic usage, but an internal `atomic_remove_fb()` failure is only logged
+  with `WARN()` and is not propagated through the void
+  `drm_framebuffer_remove()` to the RMFB ioctl. A successful RMFB return is
+  therefore not a DDX-observable disable/retirement confirmation.
+- The shared event queue's per-CRTC MSC ordering depends on
+  `msc_prev`, `msc_high`, and `next_msc` state currently stored in
+  `drmmode_crtc_private`. Moving accepted pageflip records to an
+  entity-owned list must preserve their ordering placeholders and give this
+  conversion/admission state a stable CRTC-ID keyed lifetime.
+- `modesettingEntRec` is allocated in entity-private storage and is not freed
+  by modesetting `FreeScreen()`. For `XF86_PDEV_SERVER_FD`, the final
+  `FreeScreen()` deliberately does not close the borrowed server fd; therefore
+  `fd_ref == 0` is not a universal proof of DRM-file teardown. Quarantine
+  release must use actual fd ownership/close evidence, not the screen refcount.
+
+Detailed source evidence and constraints are recorded in
+`X11LIBRE_HDR_COLOR_MANAGEMENT_SPEC.md` §§30.57–30.58. These are design
+refinements only. No Xserver source, Present wire ABI, driver ABI or HDR
+extension ABI was changed. The next design step is to specify an entity-owned
+physical event/scanout state machine that preserves shared per-CRTC MSC order
+and has explicit behavior for borrowed fds and missing events.
