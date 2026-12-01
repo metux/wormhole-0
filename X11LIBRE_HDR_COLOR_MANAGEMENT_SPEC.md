@@ -2844,3 +2844,75 @@ successful HDR presentation:
 
 No Xserver source, Present wire ABI, driver-facing `present_screen_info`
 layout, HDR extension ABI or implementation was changed by this audit.
+
+
+## 30.48 — Candidate fail-closed v1 Present eligibility policy (2026-12-01)
+
+This is a conservative implementation-boundary proposal derived from §30.47.
+It is **not yet an owner decision** and does not authorize implementation.
+
+### Existing Present-core skip mechanism
+
+The current Present core already has a suitable non-copy completion path:
+
+- `present_vblank_scrap()` signals the pixmap idle/release synchronization,
+  drops the vblank's pixmap reference, and clears its pixmap/flip state.
+- `present_execute_post()` reports `PresentCompleteModeSkip` when the
+  vblank no longer has a pixmap.
+- These helpers can be used before copying or after a failed direct flip, so
+  the client receives an ordinary Present completion/idle lifecycle without
+  presenting the frame through an untagged copy.
+
+### Conservative v1 candidate
+
+Require every metadata-bearing Present to use a direct pageflip:
+
+1. If the scheduled `present_vblank` is not eligible for a direct flip
+   (`vblank->flip == FALSE`), scrap it and complete it as
+   `PresentCompleteModeSkip` **before** `present_execute_copy()`. This
+   excludes ordinary copy and the TearFree fake-flip path from metadata-bearing
+   v1 presentations.
+2. If the DDX direct-flip callback rejects the request or the KMS submission
+   fails, do not fall through to `present_execute_copy()`. Scrap the vblank
+   and report `PresentCompleteModeSkip`; release the metadata without making
+   it effective.
+3. In the modesetting DDX, reject a metadata-bearing direct flip when
+   `ms->atomic_modeset` is false. The legacy `drmModePageFlip()` path cannot
+   commit connector HDR metadata atomically with the framebuffer.
+4. Keep TearFree enabled for ordinary content, but do not claim metadata-bearing
+   Present support through TearFree in v1. The compositor can still submit a
+   metadata-bearing frame when the existing direct-flip eligibility checks
+   pass; otherwise it receives a skipped completion and may choose its own
+   fallback policy.
+5. Keep the existing multi-CRTC partial-success question separate. A failed
+   later CRTC may follow an already queued successful CRTC commit. At minimum,
+   the Present request must not be retried as an untagged copy. The owner must
+   decide whether v1 accepts independently consistent per-CRTC outcomes with
+   an overall skipped completion, or restricts metadata-bearing Present to a
+   single CRTC until coordinated multi-CRTC semantics are available.
+
+This boundary deliberately gives up TearFree metadata presentation initially
+rather than claiming correctness for the current abort/fallback behavior. It
+also reuses Present's existing skip/idle semantics instead of inventing a new
+completion mode or changing the Present wire ABI.
+
+### Direct-flip eligibility and coverage
+
+The current modesetting direct-flip check is restrictive: pageflipping and
+glamor must be available; the server must own the VT; no DRI2 flip, pending
+modeset, visible sprites or rotated CRTC may block it; the window and pixmap
+must match screen bounds; and the buffer format/modifier must be supported by
+all active CRTCs. The metadata-bearing path must not bypass these checks.
+
+Focused tests should verify:
+- metadata-bearing copy-only/TearFree requests are skipped before any pixel
+  copy or fake-flip registration;
+- direct-flip callback rejection and non-atomic KMS produce Skip plus normal
+  Idle/release signaling, with no copy fallback;
+- atomic direct-flip success commits metadata with each submitted CRTC frame;
+- partial multi-CRTC failure follows the explicitly selected v1 policy and
+  never falls back to an untagged copy;
+- ordinary non-metadata Present copy/TearFree behavior remains unchanged.
+
+No owner decision, Xserver source change, Present wire ABI change or HDR
+extension ABI change is made by this proposal.
