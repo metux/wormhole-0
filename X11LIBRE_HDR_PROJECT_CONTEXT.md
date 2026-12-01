@@ -1835,3 +1835,23 @@ currently audited synchronous modeset/disable triggers.
 
 Current Xserver branch HEAD: d94c9225701c3478f7092e53e57ade7a782a0916; compare against master to be refreshed
 before next code operation. No build/runtime test; no CI records.
+
+
+### 2026-12-01 — Pageflip failure and event-identity guards (§30.88)
+
+The pageflip submission loop now marks every non-success queue status as an
+abort, including queue-entry allocation failures that have no abort callback.
+This prevents a prior CRTC's completed event from being reported as success
+when a later CRTC could not be queued.
+
+Physical retirement now requires an accepted record with matching queue
+sequence and event epoch. A mismatch leaves the entity-owned pending record
+in place and quarantines the target FB. The physical record captures the
+queue entry's epoch directly.
+
+Static diff review found no added trailing whitespace and no remaining
+flip_count references; this does not replace a build or runtime tests.
+
+Latest Xserver branch HEAD:
+cefcfc4b7fc99e2b3d68c32d3fb3799fd2200d53 (23 ahead / 0 behind master).
+No build/runtime tests or CI records.

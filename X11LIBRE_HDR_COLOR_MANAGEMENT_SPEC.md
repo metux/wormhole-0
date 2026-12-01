@@ -6034,3 +6034,27 @@ No build or runtime test has been run. No CI records are available for the
 current branch HEAD. Cursor teardown has diagnostic/retry handling but no
 separate cursor-handle registry; HDR metadata blob handling remains
 unimplemented.
+
+
+## 30.88 — Final pageflip-state and physical-event guards (2026-12-01)
+
+Further review found one partial-success edge: a later CRTC's queue-entry
+allocation can fail before an abort callback exists, after an earlier CRTC
+has already accepted its flip. The submission loop now marks every non-success
+queue status as aborted before entering rollback/finalization. Therefore an
+already-completed reference-CRTC event cannot turn that partial operation into
+a successful logical Present notification.
+
+Physical completion now verifies that the record was marked accepted and
+that its sequence and event epoch match the queue entry before unlinking it.
+An identity mismatch leaves the entity-owned record in place, conservatively
+quarantining the target FB rather than freeing against an uncertain event.
+The record's epoch is copied from the queue entry itself.
+
+The plane-resource iteration uses the DRM plane-count type. Static diff review
+against the earlier physical-retirement checkpoint found no added trailing
+whitespace and no remaining flip_count references. This is not a substitute
+for compilation or runtime validation.
+
+Latest Xserver branch HEAD:
+cefcfc4b7fc99e2b3d68c32d3fb3799fd2200d53 (23 ahead / 0 behind master).
