@@ -876,3 +876,37 @@ Correction/update to the previous checkpoint:
 - go-x11proto PR #11 head `ec459b6d5eef96d4e3a1ab5d73f438b65214c112` remains Draft/open, one commit, four files, directly based on master `af7e568c1df0828f8198f743a50657642119bbc3`.
 - Exact-head push run `46482242765` and exact-head pull-request run `46482260821` both completed successfully. Each passed build, gofmt, go vet, unit tests, XTS against Xvfb and XTS against Xephyr.
 - The implementation is reviewed and the current exact-head CI is green. Keep PR #11 Draft until the owner decides to move it to review/merge; no merge was requested or performed.
+
+
+## 2026-12-01 — HDR integration branch and Present/KMS audit checkpoint
+
+### Live Xserver state
+
+- Xserver `master`: `ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`.
+- Stage-0 PR [#4240](https://github.com/X11Libre/xserver/pull/4240) is **open and Ready for review**, not merged. Its source branch is `feature/edid-hdr-bounded-capabilities`, head `9fb16af55f5a659ac5b501ae25c78088794cc9e9`; the exact-head CI run #21847 / `46495291519` passed all required jobs, with Arch, macOS and Cygwin skipped.
+- Integration branch `feature/hdr-color-management` was created from that same master and now contains the PR #4240 patch as one commit, with the requested `PR #4240:` subject prefix: `3bbf57e3d2ce983167d1b006f59d8a3bafc3af45`. It is exactly one commit ahead and zero behind master; its tree is identical to PR #4240's head. The PR itself remains on its original source branch and is not merged.
+- No local Xserver build/test is claimed. No Xserver rendering, output-signaling, Present ABI or extension wire implementation has been started.
+
+### Go testbed state
+
+- go-x11proto PR [#13](https://github.com/X11Libre/go-x11proto/pull/13), SysV MIT-SHM XTS coverage, is now merged. Merge commit and current master: `b4fce22c163fc90ed651d52960d13ac94626903a`.
+- Draft PR [#12](https://github.com/X11Libre/go-x11proto/pull/12) remains open at `e341f0e6e18e66441e056581fca1b72fbc3f6f71`; exact-head CI run #408 / `46638560304` passed. Its branch is based on the previous master `af7e568c1df0828f8198f743a50657642119bbc3` and is now one commit behind current master after #13 merged. Rebase before further review/update. The PR body still references former Wormhole PR #4/#5; replace those stale references with the direct Wormhole master spec sections when next editing it. Wormhole is the shared board: do not create Wormhole branches or PRs.
+
+### New source-audit result
+
+Against Xserver master `ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`, Present/modesetting source review confirmed:
+
+- Present's scheduling object retains both the client serial and an internal 64-bit event ID, but the modesetting DDX callback receives the internal event ID, not the client serial.
+- `ms_do_pageflip()` fans one shared framebuffer out as separate commits to each enabled CRTC. If a later CRTC submission fails, earlier submitted commits are not cancelled; the DDX returns FALSE to Present, which then takes its copy fallback. The successful subset can still complete through the shared flip reference counter. If the reference CRTC failed but another CRTC succeeded, the reference timestamp remains zero.
+- Therefore current multi-CRTC fan-out is not all-or-nothing. A metadata-bearing path must not enter an untagged copy fallback after any physical commit was already submitted.
+- Existing TearFree fake-flip and abort/fallback behavior remains a separate blocker. Non-atomic KMS uses `drmModePageFlip()` and cannot atomically attach connector metadata.
+- Detailed verified evidence, policy alternatives and required failure-injection tests are recorded in `X11LIBRE_HDR_COLOR_MANAGEMENT_SPEC.md` §30.45 (Wormhole master commit `acd103647163124b9968b403e9fbd1f35f34581f`).
+
+### Remaining owner decision
+
+Multi-CRTC metadata-bearing Present policy remains open:
+1. Conservative v1: permit only a single active CRTC (safe and simple, but no extended-desktop HDR Present).
+2. Independent per-CRTC outcomes: successful CRTCs advance with matching metadata while failed CRTCs retain old frame/state; requires explicit partial-success and reference-timestamp semantics and must suppress Present's unsafe copy fallback.
+3. One DRM atomic request spanning all relevant CRTCs/connectors: all-or-nothing where supported, but requires substantial page-flip/event/TearFree refactoring and validation.
+
+The conservative recommendation is option 1 for the first implementation unless the owner explicitly selects the additional complexity of option 2 or 3. This is not yet an owner decision. No code change is authorized by this audit.
