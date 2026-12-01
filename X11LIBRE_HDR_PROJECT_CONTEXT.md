@@ -1265,3 +1265,20 @@ conservative. Details in spec §30.62; no source or ABI change.
 - Candidate: GETPLANE for the initial known state, normal events for MSC/order,
   and evaluate OUT_FENCE_PTR as optional physical-retirement support. No
   Xserver source or ABI change.
+
+
+## 2026-12-01 — Modesetting scanout-changing call-site inventory (§30.64)
+
+- `drmmode_crtc_get_fb_id()` chooses PRIME, reverse-PRIME/shared, TearFree,
+  rotation or shared-front FB per CRTC.
+- Primary scanout changes occur through blocking atomic/legacy modesets,
+  multi-CRTC atomic DPMS, output/CRTC disable, nonblocking per-CRTC flips,
+  legacy `drmModeSetPlane()` source-coordinate changes, and a direct
+  `drmmode_SharedPixmapFlip()` pageflip path. TearFree's physical transition
+  is `ms_do_tearfree_flip()`; its DRI association callback is not a KMS
+  submission.
+- Atomic modeset can disable additional orphan CRTCs in the same request.
+  The DPMS path currently ignores the return from `drmModeAtomicCommit()`,
+  so it cannot presently provide reliable success evidence for a tracker.
+- A complete tracker must observe common KMS operations, multi-CRTC effects,
+  direct PRIME pageflips and each per-CRTC FB selected. No code change.
