@@ -254,7 +254,9 @@ Output colorspace, bit depth and HDR enablement are selected per output only whe
 
 DRM/KMS `HDR_OUTPUT_METADATA` describes the frame being sent to the output. It is not a copy of the sink's EDID capability metadata and is not the metadata of an arbitrary source window.
 
-The output path must derive final-frame signaling from the actual composed output (including any tone mapping / gamut mapping and applicable static metadata policy). The exact policy for mixed SDR/HDR windows and multiple source metadata values is **OPEN**.
+The output path must derive final-frame signaling from the actual composed output (including any tone mapping / gamut mapping and applicable static metadata policy). The exact policy for mixed SDR/HDR windows and multiple source metadata values remains **OPEN**.
+
+**Owner decision (2026-12-01): final-frame metadata authority and v1 scope.** When a compositor has explicitly negotiated the color-managed handoff, it supplies metadata describing the final composed frame. The Xserver validates that metadata and owns applying it to KMS, atomically associating it with the exact physical framebuffer presentation/flip. Without a negotiated color-managed compositor, the Xserver supplies final-frame metadata only when its own output path owns and can determine the final frame semantics; it must not infer frame metadata from EDID capabilities or an arbitrary source window, and must fall back to safe non-HDR signaling when it cannot establish valid metadata. Dynamic metadata is deferred from v1. The mixed SDR/HDR aggregation policy remains open. See decision record decisions/2026-12-01--hdr-final-frame-metadata-authority.md.
 
 DRM color-pipeline, plane and hardware LUT features may be used as optimizations. They are not correctness prerequisites.
 
@@ -2580,3 +2582,34 @@ The owner decision gate in §§9.2–9.3 and §30.39 remains open. No Xserver so
 code, RandR property ABI, Present wire ABI or HDR extension wire ABI was
 changed by this audit.
 
+
+
+## 30.45 — Owner decision: final composed-frame metadata authority (2026-12-01)
+
+The owner approved the responsibility split recorded in
+decisions/2026-12-01--hdr-final-frame-metadata-authority.md:
+
+- With an explicitly negotiated color-managed compositor, that compositor
+  supplies metadata describing the final composed frame.
+- The Xserver validates the metadata and owns the KMS submission, associating
+  the metadata atomically with the exact physical framebuffer presentation.
+- Without that compositor contract, the Xserver supplies metadata only when
+  its own output path owns and can determine the final frame semantics. It
+  must not infer frame metadata from EDID sink capabilities or an arbitrary
+  source window; if semantics cannot be established, use safe non-HDR
+  signaling/fallback.
+- Dynamic metadata is deferred from v1.
+
+This does not decide the mixed SDR/HDR aggregation or tone-mapping policy,
+the exact public request/API, compositor authorization model, frame token or
+Present association mechanism, or wire ABI. In particular, it does not
+authorize a mutable per-output “latest metadata” slot.
+
+The metadata captured for a frame must follow the actual physical presentation:
+queued flips, multi-CRTC fan-out, clone outputs and TearFree fake-to-physical
+flip deferral. The KMS metadata blob must be committed atomically with the
+framebuffer/plane state for that physical presentation. Failed validation or
+atomic commit must not publish the new metadata as effective state.
+
+This is a design decision only. No Present-core, modesetting-DDX, KMS or
+protocol implementation is authorized by it.
