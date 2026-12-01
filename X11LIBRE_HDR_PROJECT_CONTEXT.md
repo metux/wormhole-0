@@ -1017,3 +1017,17 @@ The owner approved the direction in spec §30.46:
 This approves only the API direction. Extension name/opcode/version, exact request/reply fields, metadata encoding/units/ranges, authorization/negotiation, errors, generation tokens, accessor ABI and Xserver implementation remain open. Dynamic metadata remains deferred from v1.
 
 The physical Present path remains bounded by §§30.50–30.51: direct flip only, exactly one active CRTC, atomic KMS only, no copy/TearFree metadata path, and no unsafe Skip/resource release from an asynchronous DDX abort callback. No Xserver source or ABI change is authorized by this decision.
+
+
+## 2026-12-01 — Accepted pageflip queue-retirement audit
+
+A further source audit against Xserver master `ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8` is recorded in spec §30.52.
+
+- The shared modesetting DRM queue has `kernel_queued` and `aborted` flags. Vblank requests set `kernel_queued` after successful kernel queueing; the pageflip path currently does not set it after a successful nonblocking atomic/pageflip submission.
+- Thus `ms_drm_abort_scrn()` during `ms_vblank_close_screen()` may immediately remove an already accepted pageflip queue record and call `ms_pageflip_abort()`. The normal completion path (including old-FB retirement) is then skipped.
+- Simply setting `kernel_queued` is not enough: aborted queue entries skip the normal handler when the DRM event later arrives. An explicit physical-retirement callback/state owner is needed to release DDX references at event consumption while suppressing the cancelled logical Present completion.
+- A pageflip event confirms the new frame became scanout; it does not retire that new frame. The newly committed framebuffer/metadata remains current until a later confirmed commit/disable transition. Screen regeneration must not discard this state.
+- `ms_vblank_close_screen()` aborts rather than draining accepted pageflips, and the static queue is reinitialized on the next generation. `ms_drain_drm_events()` is not a drop-in fix because it waits on the global queue and must account for vblank entries, disabled CRTCs and lost events.
+- Candidate design and required tests are in spec §30.52. No code change or implementation authorization has been made.
+
+The next blocker is to design the physical KMS submission/current-scanout lifetime independently of the logical Present event lifetime, including bounded handling of screen generation, device loss and missing DRM events.
