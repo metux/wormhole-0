@@ -5748,3 +5748,103 @@ independent of Screen and logical callback objects:
 
 This is the verified ownership boundary for the next code change. No physical
 retirement registry has been implemented yet.
+
+
+## 30.84 — Accepted KMS submission ledger is required for safe retirement (2026-12-01)
+
+A follow-up review of the proposed plane-query retirement registry found an
+important missing condition: **current plane occupancy alone is not sufficient
+to prove that an FB is safe to remove.**
+
+A successful nonblocking pageflip can be accepted by KMS before its target FB
+appears in the current plane state. If TearFree/rotation teardown transfers
+that target FB into a retirement list and immediately sweeps planes, the FB
+will appear unused even though an accepted commit still intends to scan it
+out. The FB must remain pinned until the matching KMS event is consumed or an
+equivalent completion is positively established.
+
+### Required three-way state
+
+The entity-lifetime design must track independently:
+
+1. **Accepted submission:** stable event identity plus target CRTC ID and
+   target FB ID, retained until the matching physical event is consumed.
+2. **Current scanout:** per-CRTC state updated by physical completion, not by
+   logical Present callbacks or by the userspace submission loop.
+3. **Retired FB:** an FB ID whose userspace owner has relinquished it, but
+   which cannot be removed while it is current on any DRM plane or referenced
+   by any accepted, not-yet-completed submission.
+
+A retirement sweep may remove an FB only when both conditions hold:
+- no DRM plane on the entity currently references the FB; and
+- no accepted pending submission on the entity targets the FB.
+
+If plane enumeration or any plane query fails, retain the FB. If the event
+stream is lost, the pending submission remains quarantined: a plane query
+showing that the target is not currently active does **not** prove that the
+accepted commit can no longer latch.
+
+### Event identity and generation independence
+
+The pending-submission ledger must be owned by modesettingEntRec, not by
+ms_drm_queue or ms_flipdata. Queue entries and their logical payloads can
+be aborted, discarded at server-generation reset, or become stale across an
+event epoch. The physical ledger must survive those transitions.
+
+The physical event dispatcher must be able to match (entity DRM stream,
+sequence) against this ledger and consume the physical event even when:
+- the corresponding logical queue entry is marked aborted;
+- its logical ms_crtc_pageflip payload has already been freed;
+- the event belongs to an older Screen event epoch; or
+- the Screen-generation queue list has been reset.
+
+The physical completion path must use stable IDs and entity-owned state only;
+it must not dereference ScreenPtr, ScrnInfoPtr, or xf86CrtcPtr. Logical
+Present completion/abort remains a separate optional notification.
+
+The new ms_drm_queue_mark_kernel_queued() helper and its pageflip call
+(X11Libre/xserver commit
+cf2760fc4ab69b883ef9c1855c45bc31612f362d) fix the narrower queue-retention
+classification: an accepted pageflip is now retained by the existing queue
+abort path. This is a prerequisite, not the entity-owned physical ledger.
+The old-epoch and server-generation reset paths still need the independent
+physical event identity.
+
+### FB and GBM ownership
+
+The retirement record should initially own the DRM FB ID. The DRM framebuffer
+object holds the kernel GEM-object reference used for scanout; keeping the FB
+registered is therefore the key pin while the userspace GBM BO handle is
+released. Do not retain a gbm_bo pointer past its gbm_device lifetime without a
+separate, explicit GBM-device ownership design. Confirm this assumption against
+the exact import/add-FB paths before implementation.
+
+Cursor buffers are a separate lifetime path because the cursor API can submit
+a GEM handle without the same FB-ID ownership path; audit them separately
+rather than assuming the primary-plane registry covers them.
+
+### Implementation order
+
+1. Keep accepted pageflip queue entries kernel-owned (implemented by
+   cf2760f).
+2. Add the entity-owned accepted-submission ledger, keyed by stable DRM
+   sequence and CRTC/FB IDs, and route physical events through it independently
+   of logical queue payloads and event epochs.
+3. Add entity-owned retired-FB records and a conservative sweep that checks
+   both current plane occupancy and pending submission targets.
+4. Transfer front-buffer, TearFree and rotation FB-ID ownership into the
+   registry before Screen teardown destroys their pixmaps/GBM handles.
+5. Handle successful synchronous modeset/disable completion and entity
+   reattachment; quarantine anything whose completion cannot be proven.
+6. Only then split ms_flipdata reference lifetime from submission and
+   logical callback accounting, with multi-CRTC partial-success tests.
+
+Required tests include a target FB that is not yet on a plane but has an
+accepted pending flip; logical abort followed by late physical completion;
+server-generation reset with a pending submission; one successful and one
+failed CRTC submission; plane-query failure; reattachment with unresolved
+submissions; TearFree/rotation teardown while a flip is pending; and cursor
+buffer teardown.
+
+No physical submission ledger or retirement registry is implemented by this
+follow-up. No build or runtime test is claimed.

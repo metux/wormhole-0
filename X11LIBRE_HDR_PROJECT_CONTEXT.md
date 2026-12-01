@@ -1718,3 +1718,36 @@ Normative spec §30.83 defines the next implementation: an entity-owned
 pending-FB/BO registry, plane-usage-based retirement sweep, quarantine on
 uncertain state, and separate logical vs physical pageflip accounting.
 No such registry is implemented yet.
+
+
+### 2026-12-01 — Accepted KMS submissions must outlive logical queue state (§30.84)
+
+On X11Libre/xserver:feature/hdr-color-management, commit
+cf2760fc4ab69b883ef9c1855c45bc31612f362d adds
+ms_drm_queue_mark_kernel_queued() and calls it immediately after
+drmmode_crtc_flip() reports successful KMS acceptance. The entity queue
+abort path now retains accepted pageflip event identities instead of treating
+them as local-only queue entries. Branch HEAD was verified at that commit,
+8 ahead / 0 behind master.
+
+A follow-up audit found that this is only a prerequisite for physical
+retirement. A pending pageflip's target FB may not yet appear in current DRM
+plane state. Therefore a plane-only sweep could release a target FB before
+the accepted commit latches. The next design requires an entity-owned
+accepted-submission ledger keyed by DRM stream/sequence and stable CRTC/FB
+IDs, independent of logical queue payloads, event epochs and server-generation
+queue resets. Retirement must check both current plane occupancy and pending
+submission targets; uncertain submissions remain quarantined.
+
+The ledger must process physical completion even after logical abort or old
+epoch. Retired records should own FB IDs; do not retain GBM BO pointers beyond
+their GBM-device lifetime without explicitly extending that device lifetime.
+Cursor BOs need a separate audit because cursor submission may use a GEM handle
+without an FB ID.
+
+No entity-owned physical ledger or retirement registry is implemented yet.
+No local build/test was run; GitHub combined status and PR-triggered workflow
+queries returned no records for cf2760f. PR #4240 remains untouched.
+Next: implement the independent accepted-submission ledger before the
+plane-aware retired-FB registry, then wire front/TearFree/rotation teardown
+and add pending-target, late-event, generation-reset and partial-CRTC tests.
