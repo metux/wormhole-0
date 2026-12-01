@@ -4578,3 +4578,117 @@ including final DRM file close versus borrowed/server-owned FD, remains to be
 specified before implementation.
 
 No Xserver source change was made.
+
+
+
+## 30.67 — DRM file release, event loss and quarantine boundary (source audit, 2026-12-01)
+
+Sources inspected against Linux master
+`19cc08c1a6a650f8e54c0461ff198be6448f425d`:
+`drivers/gpu/drm/drm_file.c`,
+`drivers/gpu/drm/drm_framebuffer.c`, and the DRM event helpers.
+
+### Event lifetime when a DRM file is released
+
+- `drm_file_free()` first calls `drm_events_release()`. Under
+  `dev->event_lock`, that function unlinks every pending event from the
+  closing file's pending list and sets each event's `file_priv = NULL`.
+  Events already queued for userspace are removed and freed.
+- A KMS operation already accepted by the driver is not thereby rolled back.
+  When its completion later reaches `drm_send_event_helper()`, the helper
+  still signals any kernel completion and attached DMA fence first. If
+  `file_priv` is NULL, it then frees the event instead of adding it to a
+  userspace event queue.
+- Consequently, final release of the specific `struct file` ends the
+  possibility of delivering its DRM events to userspace, but does not imply
+  the physical operation was cancelled or that scanout has stopped. The
+  driver/kernel completion path can still run after the userspace event
+  recipient has gone away.
+- `close(fd)` is not necessarily the final `struct file` release: duplicated
+  descriptors and other retained references can keep the same open file
+  alive. Distinguish closing the DDX's descriptor from actual DRM file
+  release. Other independent DRM opens are a separate concept; they do not
+  prevent this file's own `drm_file_free()`.
+
+### What file release does to framebuffers
+
+- `drm_file_free()` calls `drm_fb_release()` for modesetting devices.
+  That function walks the closing file's framebuffer list. FBs with further
+  references are passed to `drm_framebuffer_remove()`; a sole file reference
+  is simply dropped.
+- For atomic drivers, `drm_framebuffer_remove()` calls
+  `atomic_remove_fb()`, which builds and submits a commit clearing planes
+  that still reference the FB (and may retry by disabling the CRTC on
+  `-EINVAL`). The work is flushed before `drm_fb_release()` returns.
+- Crucially, `drm_framebuffer_remove()` is void. If `atomic_remove_fb()`
+  fails, the core emits `WARN()` but does not propagate the failure through
+  `drm_fb_release()` or the file-release operation. Thus file release
+  attempts to remove that file's FBs from active use, but provides no
+  userspace-observable success result proving that every plane was detached.
+- The device-wide last-close path additionally calls
+  `drm_client_dev_restore()`; this is restoration of an in-kernel DRM client,
+  not a portable DDX-visible per-CRTC scanout-retirement event.
+- A borrowed/server-owned FD is not released by modesetting `FreeScreen()`
+  in the `XF86_PDEV_SERVER_FD` path. Its screen/entity reference count
+  reaching zero is not evidence that the underlying DRM `struct file` was
+  released. The DDX has no release notification merely because it stopped
+  using the borrowed descriptor.
+
+### Consequences for accepted pageflip records
+
+1. **Actual DRM file release is an event-delivery terminal boundary, not a
+   scanout-retirement boundary.** After the file is released, no future event
+   can be delivered to that userspace file. An accepted KMS operation may
+   nevertheless complete in the kernel; its event object is detached from
+   userspace and freed at completion.
+2. **An independently retained OUT_FENCE_PTR sync-file remains useful.**
+   The fence is signalled by the kernel event-completion helper before it
+   checks the now-NULL `file_priv`. If Xserver retains the returned sync-file
+   FD, it can still observe completion after the originating DRM file's
+   userspace event queue has been detached. Keep normal DRM queue ordering
+   records until their ordering obligation is resolved; fence completion
+   must not silently erase/reorder the MSC placeholder.
+3. **Legacy pageflip events have no equivalent portable userspace token.**
+   If the originating DRM file is released before its event is consumed and
+   no independent completion fence exists, the physical event record becomes
+   unobservable to Xserver. Do not synthesize completion from FD close,
+   timeout, `fd_ref == 0`, RMFB success, or a later GETPLANE snapshot.
+4. **Do not release client/Present ownership solely because the DRM file
+   closed.** Kernel FB/GEM references may keep backing storage alive, but
+   they do not preserve the Xserver/client ownership contract (for example,
+   Present Idle/reuse). Atomic FB removal can fail without a result visible
+   to the DDX. Keep unresolved scanout resources quarantined until a separate
+   per-CRTC completion boundary or a documented device/driver teardown
+   guarantee is established.
+5. For a later server generation, a newly opened DRM file can re-establish
+   current software plane state and submit a replacement/disable transaction
+   with an OUT_FENCE_PTR where supported. GETPLANE alone is only a snapshot:
+   it is not completion evidence for any transition still in flight. Any
+   recovery design must reconcile unknown old FB IDs and all CRTCs before
+   releasing quarantined client ownership.
+6. For a borrowed/server-owned FD with no explicit owner close notification,
+   quarantine cannot be released on `FreeScreen()`. It must remain owned by
+   a process-lifetime/device-lifetime object, or be resolved through a
+   separately specified owner callback/teardown contract. Do not invent a
+   DDX-local inference that the server has closed it.
+
+### Resulting policy proposal
+
+Use three independent lifetimes:
+- **DRM file/event recipient:** ends only when the actual `struct file`
+  release is known; this terminates userspace event delivery for that file.
+- **Physical KMS transition:** ends on its retained OUT_FENCE_PTR signal,
+  a documented driver-specific completion token, or an explicitly verified
+  device teardown boundary.
+- **Client/X pixmap ownership:** ends only after all CRTCs that may scan the
+  resource have crossed the relevant physical retirement boundary.
+
+If the event recipient disappears before the physical transition is
+confirmed, preserve the physical record and resource ownership in quarantine.
+For atomic commits with a retained out-fence, continue polling that fence
+even after DRM file release. For legacy/no-fence operations, require an
+independent replacement/disable completion or keep the resource quarantined.
+A final FD close alone is never sufficient proof of scanout retirement.
+
+No Xserver source, Present wire ABI, driver-facing ABI or HDR extension ABI
+was changed.
