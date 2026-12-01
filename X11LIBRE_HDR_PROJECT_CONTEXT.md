@@ -1449,3 +1449,22 @@ per-CRTC ordering state keyed by DRM CRTC ID. A once-per-process queue guard
 alone is insufficient for shared/borrowed FD streams that can outlive
 ScrnInfo/CRTC objects. Physical transition records remain entity/device
 owned and independent from logical callbacks. No Xserver source or ABI change.
+
+
+
+## 2026-12-01 — Passed xf86DRMMasterFd accounting defect (§30.71)
+
+Xserver master has a likely FD leak in the global passed-FD path:
+`ms_get_drm_master_fd()` duplicates `xf86DRMMasterFd`, sets
+`ms->fd_passed`, then returns without registering the descriptor in
+`modesettingEntRec.fd/fd_ref`. The freshly calloc'd entity refcount remains
+zero. `FreeScreen()` nevertheless decrements it unconditionally and closes
+the descriptor only if the resulting value is zero; it therefore decrements
+0 to -1 and does not close the duplicate.
+
+This matters to event-epoch ownership and is likely a standalone resource bug.
+Keep it separate from queue redesign until a narrow ownership fix and
+regression test are designed. Closing the duplicate would still not prove
+final DRM `struct file` release while the external original remains open.
+Detailed evidence and proposed ownership choices are in spec §30.71.
+No Xserver source change.
