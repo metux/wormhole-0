@@ -6207,3 +6207,30 @@ unit suite is built/run and the physical integration cases are exercised.
 This supersedes the owner-gate status in §30.90. The normative requirements
 in §30.84 remain in force; this section records the current candidate
 implementation and its validation limits.
+
+
+## 30.92 — Physical event snapshot reconciliation and CI follow-up (2026-12-01)
+
+A late pageflip event must not overwrite a newer synchronous modeset in the
+per-CRTC scanout table. Physical completion now queries the CRTC's observed
+current FB after the event and updates the table from that kernel state, not
+from the historical target FB stored in the pending record. If the CRTC query
+fails, the table entry is invalidated; the physical record is still consumed,
+and the subsequent retirement sweep remains conservative because failed
+CRTC/plane queries retain retired FBs. Unit tests cover late-event/newer-mode
+state and query-failure behavior.
+
+CI findings and fixes:
+- The run on 9687a6f15373145c085a05ef36ed64b44d2ee821 found a missing
+  <stddef.h> include for NULL in the new unit test. Added in
+  7296c095a65fcf99298abab24a7bc590c442ce11; the Alpine build on that
+  intermediate head completed successfully.
+- The run on 76a16f6310c9433f555012315fcae9c6c6a89a8a found unused locals in
+  drmmode_shadow_fb_destroy() under -Werror on RHEL 9/10. Removed both
+  unused declarations in 4face90eada476203efefde47290a929dfe4a3ab.
+
+Current Xserver branch HEAD:
+4face90eada476203efefde47290a929dfe4a3ab (41 ahead / 0 behind master).
+Push workflow run 46709726276 is pending/in progress at this checkpoint; no
+conclusion is available yet. Do not treat the branch as build-green until this
+exact-head run completes. PR #4240 remains untouched.

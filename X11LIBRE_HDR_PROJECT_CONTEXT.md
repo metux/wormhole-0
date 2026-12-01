@@ -1927,3 +1927,27 @@ and HDR metadata blob lifetime remain separate outstanding work.
 
 PR #4240 remains untouched. Do not merge before build/unit execution and
 physical integration validation. This supersedes §30.90's owner-approval gate.
+
+
+### 2026-12-01 — Physical event reconciliation and CI fixes (§30.92)
+
+The physical completion path now queries the CRTC's observed current FB after
+the DRM event rather than blindly setting the historical target FB. This
+prevents a late event from overwriting a newer synchronous modeset in the
+entity scanout snapshot. Failed CRTC query invalidates that CRTC snapshot;
+the physical record is consumed, while the subsequent retirement sweep
+retains resources if its own CRTC/plane queries fail. Unit tests now include
+late-event/newer-mode and query-failure cases.
+
+CI:
+- Missing <stddef.h> for NULL in the test file was found on 9687a6f and fixed
+  in 7296c09; Alpine passed on that intermediate HEAD.
+- RHEL 9/10 found unused locals in drmmode_shadow_fb_destroy() on 76a16f6;
+  removed in 4face90.
+- Current HEAD: 4face90eada476203efefde47290a929dfe4a3ab (41 ahead / 0 behind master).
+- Exact-head push workflow run 46709726276 is pending/in progress; no final
+  result yet.
+
+No merge. PR #4240 remains untouched. Next: finish exact-head CI and then add
+VKMS/hardware integration coverage for lost events, query failure, stream
+reattach, multi-CRTC partial completion and TearFree/rotation teardown.
