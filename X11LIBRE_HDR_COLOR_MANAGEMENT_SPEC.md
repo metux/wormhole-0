@@ -5405,3 +5405,47 @@ modesetting event-stream state.
 This supersedes only the suggestion in §30.75 to retain the duplicate for
 process lifetime. The explicit passed-FD ownership kind and entity refcount
 fix remain required.
+
+
+
+## 30.78 — Entity-scoped DRM FD ownership fix implemented (2026-12-01)
+
+A narrow first implementation commit was added to
+`X11Libre/xserver:feature/hdr-color-management`:
+
+- `34a3d5ffa149e4be7ddecb0b2c5fa8ca2a1c1a56`
+  `modesetting: account for passed DRM master fd`
+- `4505b0020b0dae4f2debd63ed2305fdf252cdae8`
+  `modesetting: keep fd ownership checks explicit`
+
+Files changed: `hw/xfree86/drivers/video/modesetting/driver.h` and
+`driver.c`.
+
+Implementation:
+- Added entity-private `ms_drm_fd_owner` to distinguish ordinary
+  `ms_close_hw()`, PCI `drmClose()`, passed-FD `close()`, and borrowed
+  `XF86_PDEV_SERVER_FD` close policies.
+- The `xf86DRMMasterFd` duplicate is now registered in
+  `modesettingEntRec.fd/fd_ref` instead of returning before registration.
+  Multiple Screens on one entity reuse the same duplicate and refcount.
+- `SetMaster()` and `LeaveVT()` now consult entity-level ownership, not
+  the old Screen-local `fd_passed` bit. This also fixes the second-Screen
+  case where the reused descriptor previously lost the passed-FD semantics.
+- Final release closes only the DDX-owned passed duplicate with `close()`;
+  it never closes the inherited `xf86DRMMasterFd`. Borrowed server FDs are
+  never closed by modesetting. PCI and ordinary open paths retain their
+  matching close functions.
+- Removed the now-redundant Screen-local `fd_passed` member.
+
+Verification at time of recording:
+- Branch compare: `feature/hdr-color-management` is 3 commits ahead,
+  0 behind `master` (`ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`).
+- GitHub Actions `Build X servers` run for final code head
+  `4505b0020b0dae4f2debd63ed2305fdf252cdae8` was queued/pending; no passing
+  result is claimed yet.
+- No local build or test run is claimed.
+- PR #4240 remains a separate open branch/PR and was not modified.
+
+This is only the FD-ownership correction. The stable per-CRTC state,
+per-underlying-file event epoch, Screen-independent notifier, queue init-once
+and logical/physical transition split remain unimplemented.
