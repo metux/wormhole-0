@@ -6058,3 +6058,31 @@ for compilation or runtime validation.
 
 Latest Xserver branch HEAD:
 cefcfc4b7fc99e2b3d68c32d3fb3799fd2200d53 (23 ahead / 0 behind master).
+
+
+## 30.89 — Pageflip state helper and unit regression coverage added (2026-12-01)
+
+The pure completion decision has been extracted to
+hw/xfree86/drivers/video/modesetting/pageflip_state.h and is used directly by
+pageflip.c. The same helper is included by the Xorg unit test
+test/modesetting-pageflip-state.c, registered in test/meson.build and
+test/tests.c.
+
+The regression cases cover:
+- completion waits for submission_done even if all events arrive inside the
+  submission loop;
+- reference-CRTC event may arrive before or after secondary CRTC events;
+- partial multi-CRTC success waits for remaining callbacks and aborts after a
+  later queue allocation/submission failure;
+- missing reference event aborts rather than leaving the logical event open;
+- no accepted submission returns NO_SUBMISSION so the caller owns rollback and
+  event cleanup;
+- callback_done prevents duplicate completion.
+
+This is unit coverage for logical completion accounting only. The physical
+retirement registry still needs VKMS/hardware integration coverage for active
+plane references, late events, generation changes, query failures and FB
+release after modeset/disable. The tests have been added but not built or run.
+
+Latest Xserver branch HEAD:
+a1e86ac79146367a4f5cceea301c63e879fe4e8c (26 ahead / 0 behind master).

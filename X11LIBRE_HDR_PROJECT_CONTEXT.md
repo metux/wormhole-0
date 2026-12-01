@@ -1855,3 +1855,22 @@ flip_count references; this does not replace a build or runtime tests.
 Latest Xserver branch HEAD:
 cefcfc4b7fc99e2b3d68c32d3fb3799fd2200d53 (23 ahead / 0 behind master).
 No build/runtime tests or CI records.
+
+
+### 2026-12-01 — Pageflip state regression tests (§30.89)
+
+The pageflip completion decision is now a pure helper in
+hw/xfree86/drivers/video/modesetting/pageflip_state.h, used by production
+pageflip.c and by test/modesetting-pageflip-state.c. The Xorg unit suite now
+registers tests for event arrival during submission, reference-CRTC event
+ordering, partial multi-CRTC success plus later queue failure, missing
+reference event, no accepted submission, and callback idempotence.
+
+This covers logical callback accounting only. The entity FB-retirement path
+still needs VKMS/hardware integration coverage for active plane use, late
+events, server-generation transitions, query failures and eventual release.
+Tests were added but not built or run.
+
+Latest Xserver branch HEAD:
+a1e86ac79146367a4f5cceea301c63e879fe4e8c (26 ahead / 0 behind master).
+GitHub status/workflow queries are empty.
