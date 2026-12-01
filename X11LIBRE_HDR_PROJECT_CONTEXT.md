@@ -1308,3 +1308,22 @@ conservative. Details in spec §30.62; no source or ABI change.
 - State model must distinguish requested/accepted software state,
   in-flight physical transition and confirmed physical completion. No source
   changes.
+
+
+## 2026-12-01 — Per-CRTC transition model proposal (§30.66)
+
+- Proposed per-CRTC `confirmed_fb`, conservative `possible_fb` set and
+  ordered physical transition records. Retire a FB only when no CRTC can
+  still scan it and no transition owns it.
+- Distinguish rejected submission, accepted-but-unconfirmed transition and
+  confirmed physical completion. Logical Present cancellation does not free
+  accepted physical state.
+- Legacy modesetting can SETPLANE to the target FB and then PAGE_FLIP to the
+  same FB. If PAGE_FLIP fails after SETPLANE succeeds, this is a partial
+  transition; the current single return value hides it. Split/report stages.
+  Legacy ioctl success is not a portable physical-retirement token.
+- For atomic transitions, optional OUT_FENCE_PTR can confirm scanout
+  completion while normal DRM events preserve MSC ordering. Without a fence,
+  require a driver-specific guarantee or quarantine.
+- Missing event/no fence on legacy path remains an open lifetime boundary.
+  No source change.
