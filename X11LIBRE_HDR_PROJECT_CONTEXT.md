@@ -1585,3 +1585,16 @@ At recording time, GitHub Actions for final head
 is claimed. Branch is 3 ahead / 0 behind master. PR #4240 remains untouched.
 See spec §30.78. Remaining event-queue epoch and CRTC state work is not yet
 implemented.
+
+
+
+## 2026-12-01 — Inherited -masterfd descriptor lifetime clarified (§30.77)
+
+All current Xserver references show `xf86DRMMasterFd` is set by the Linux
+`-masterfd` command-line option and otherwise remains process-owned. The
+modesetting duplicate can therefore be closed at final entity Screen ref and
+recreated later with `dup()`; both descriptors share the same underlying
+DRM file/event queue while the inherited original remains open. Do not retain
+the duplicate for process lifetime merely to preserve event delivery. Keep
+the entity event-stream epoch continuous across close/re-dup. Detailed
+correction is in spec §30.77.
