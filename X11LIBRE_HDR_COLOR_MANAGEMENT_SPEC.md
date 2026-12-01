@@ -3917,3 +3917,52 @@ Against `X11Libre/xserver:master` at
 
 No Xserver source, Present wire ABI, driver-facing ABI or HDR extension ABI
 was changed by this audit.
+
+
+
+## 30.59 — DRM event-dispatch context ownership (source audit, 2026-12-01)
+
+This follow-up checks the callback context used to consume accepted events
+after ScreenClose. It is source evidence and a design constraint, not
+implementation authorization.
+
+Against `X11Libre/xserver:master` at
+`ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`:
+
+- `drmEventContext` is currently stored in each `modesettingRec`, not in
+  `modesettingEntRec`. ScreenInit initializes its version and handler
+  functions; both the registered fd notifier and synchronous
+  `ms_flush_drm_events()` / `ms_drain_drm_events()` resolve it through a
+  `ScreenPtr`.
+- The registered `SetNotifyFd()` closure is the Screen passed by the first
+  head that registers a shared entity fd. Later heads increment
+  `fd_wakeup_ref` but do not replace the closure. The close path only removes
+  the notifier when the reference count reaches zero; it does not rebind the
+  closure if the first registering Screen is closed while another head still
+  holds a reference. Verify the Xorg close ordering/guarantees before relying
+  on this being harmless for all shared-head lifecycles.
+- The event-context fields are initialized to the same modesetting handlers
+  for each Screen. The DRM fd is entity-shared, so an entity-owned event
+  context is a plausible way to remove the Screen pointer from fd event
+  dispatch. This alone is not sufficient: queue entries, physical callbacks,
+  and MSC conversion state must also be generation-safe.
+- Synchronous queue-flush helpers also take `ScreenPtr` and use
+  `modesettingRec`; they cannot be used to drain entity-owned records after
+  the originating head has been freed. Any replacement must preserve their
+  existing behavior for live generation-bound callers while giving physical
+  retirement an fd/entity-scoped dispatch path.
+
+### Design constraints
+
+1. Move the DRM event context and fd-notify closure to an owner whose lifetime
+   matches the actual fd, not a Screen generation.
+2. Keep synchronous event flushing for live Screen operations separate from
+   any generation-independent physical retirement dispatcher.
+3. Do not retain the first registering Screen as the implicit owner of a
+   shared entity fd.
+4. Verify shared-head close ordering and notifier reference semantics before
+   implementation; do not assume that a refcount alone makes a Screen closure
+   safe.
+
+No Xserver source, Present wire ABI, driver-facing ABI or HDR extension ABI
+was changed by this audit.
