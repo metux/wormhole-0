@@ -1369,3 +1369,28 @@ recorded in `X11LIBRE_HDR_COLOR_MANAGEMENT_SPEC.md` §30.67.
 Three lifetimes are now explicit: DRM file/event recipient, physical KMS
 transition, and client/X pixmap ownership. No Xserver source, Present wire
 ABI, driver-facing ABI or HDR extension ABI was changed.
+
+
+
+## 2026-12-01 — Event-recipient epochs separated from physical quarantine (§30.68)
+
+Spec §30.68 proposes two independent owners:
+- An event-recipient epoch owns DRM event sequence matching, per-file MSC
+  ordering and generation-bound logical callbacks. It ends only when actual
+  release of that DRM `struct file` is known.
+- Entity/device-lifetime physical transition records own accepted KMS state,
+  possible/current FB references, retained OUT_FENCE_PTR descriptors and
+  client/BO ownership. They survive logical cancellation and event-epoch end.
+
+On verified file release, remaining logical callbacks can be cancelled and
+that epoch's ordering placeholders discarded because no more events from
+that file can be delivered. Physical records remain until a fence or other
+documented completion boundary. For atomic transitions, a retained OUT_FENCE
+can still signal after the DRM event recipient disappears. For legacy/no-fence
+transitions, event-epoch termination leaves physical state quarantined.
+
+Open questions: how to observe actual final file release for owned versus
+borrowed descriptors; how to split the existing queue minimally; how a new
+file epoch initializes per-CRTC MSC state; and how legacy quarantine ends on
+device/process teardown. This is a proposal, not implementation authorization.
+No Xserver source or ABI change.
