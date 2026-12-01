@@ -1563,3 +1563,25 @@ Queue records need a per-underlying-file event epoch separate from stable
 per-entity/per-CRTC state and physical transition ownership. DDX-owned file
 close/reopen starts a new event epoch; passed duplicates and borrowed FDs may
 outlive Screens. See spec §§30.75–30.76. No Xserver source change.
+
+
+
+## 2026-12-01 — First modesetting FD ownership fix committed (§30.78)
+
+On `X11Libre/xserver:feature/hdr-color-management`:
+- `34a3d5ffa149e4be7ddecb0b2c5fa8ca2a1c1a56`: entity-scoped passed-FD
+  accounting and explicit close ownership kinds;
+- `4505b0020b0dae4f2debd63ed2305fdf252cdae8`: scoped FD ownership checks
+  and coding-style cleanup.
+
+The modesetting entity now records whether its descriptor is ordinary
+open/seatd, PCI/libdrm, passed duplicate, or borrowed platform FD. The
+passed-FD path registers its duplicate/refcount; screens sharing the entity
+reuse it; SetMaster/LeaveVT use entity ownership; final release closes only
+the duplicate. Borrowed server FDs remain non-closing.
+
+At recording time, GitHub Actions for final head
+`4505b0020b0dae4f2debd63ed2305fdf252cdae8` was pending. No local build/test
+is claimed. Branch is 3 ahead / 0 behind master. PR #4240 remains untouched.
+See spec §30.78. Remaining event-queue epoch and CRTC state work is not yet
+implemented.
