@@ -248,13 +248,15 @@ Malformed/short EDID and missing CTA blocks must be ordinary negative test cases
 
 Output colorspace, bit depth and HDR enablement are selected per output only when both sink and DRM driver support the requested mode. RandR must expose the appropriate capability/configuration model and handle hotplug, mode changes and rollback.
 
-**OPEN — owner decision:** Define the RandR API/property model and policy for selecting output colorspace, bit depth, EOTF and HDR mode.
+**Owner-approved API direction (2026-11-30):** color-specific output configuration uses typed, versioned requests in the Xlibre Color Management extension. Do not use generic RandR output-property writes or expose raw DRM property IDs. RandR remains responsible for output identity, geometry and mode timings; it may expose read-only discovered capabilities and effective committed color state. The conceptual operations are capability query, configuration readback and typed configuration transaction; these are descriptive roles, not wire names or ABI. The backend validates and commits the complete color-specific state atomically, publishing it as committed only after success and retaining the previous valid state on failure. Exact fields, enums, units, versioning, errors, authorization and transaction-generation semantics remain open. See decisions/2026-11-30--hdr-versioned-output-configuration-api.md.
 
 ### 9.3 Final-frame metadata
 
 DRM/KMS `HDR_OUTPUT_METADATA` describes the frame being sent to the output. It is not a copy of the sink's EDID capability metadata and is not the metadata of an arbitrary source window.
 
-The output path must derive final-frame signaling from the actual composed output (including any tone mapping / gamut mapping and applicable static metadata policy). The exact policy for mixed SDR/HDR windows and multiple source metadata values is **OPEN**.
+The output path must derive final-frame signaling from the actual composed output (including any tone mapping / gamut mapping and applicable static metadata policy). The exact policy for mixed SDR/HDR windows and multiple source metadata values remains **OPEN**.
+
+**Owner decision (2026-12-01): final-frame metadata authority and v1 scope.** When a compositor has explicitly negotiated the color-managed handoff, it supplies metadata describing the final composed frame. The Xserver validates that metadata and owns applying it to KMS, atomically associating it with the exact physical framebuffer presentation/flip. Without a negotiated color-managed compositor, the Xserver supplies final-frame metadata only when its own output path owns and can determine the final frame semantics; it must not infer frame metadata from EDID capabilities or an arbitrary source window, and must fall back to safe non-HDR signaling when it cannot establish valid metadata. Dynamic metadata is deferred from v1. The mixed SDR/HDR aggregation policy remains open. See decision record decisions/2026-12-01--hdr-final-frame-metadata-authority.md.
 
 DRM color-pipeline, plane and hardware LUT features may be used as optimizations. They are not correctness prerequisites.
 
@@ -400,7 +402,7 @@ Stages may be split into independently reviewable patches. Do not revive the sta
 | D-05 | Composite contract | Compositor sees transformed buffers | Choose opt-in/versioned negotiation and stable pixmap mechanism |
 | D-06 | Damage/Present integration | Damage updates plus explicit buffer-generation/sync tracking | Prove complete lifecycle and ordering in current code |
 | D-07 | Failure fallback | Never publish stale/partial output as valid | Choose observable API behavior and legacy fallback |
-| D-08 | Output API | Per-output RandR configuration separate from sink metadata | Define properties, mode selection and rollback |
+| D-08 | Output API | Owner-approved typed, versioned Color Management requests; RandR remains mode/geometry plus read-only capability/effective-state visibility | Define exact fields, enums, units, versioning, errors, authorization and transaction generations |
 | D-09 | Mixed-content output metadata | Must describe final composed frame | Define metadata aggregation / output policy |
 | D-10 | ICC support | Possible immutable profile object | Decide whether required for first version or deferred |
 | D-11 | Dynamic HDR metadata | Associate with frame/Present if supported | Decide supported metadata types and protocol representation |
@@ -2576,13 +2578,440 @@ legacy Present wire ABI. Test normal page flips, queued flips, multi-CRTC
 extended desktop, clone outputs, TearFree real/fake flips, unflip, DPMS and
 hotplug. Verify DRM blob lifetime across nonblocking commits and abort paths.
 
-The owner decision gate in §§9.2–9.3 and §30.39 remains open. No Xserver source
-code, RandR property ABI, Present wire ABI or HDR extension wire ABI was
-changed by this audit.
+The owner has since approved the output-configuration API direction and
+final-frame metadata authority (see decisions/2026-11-30--hdr-versioned-output-configuration-api.md,
+decisions/2026-12-01--hdr-final-frame-metadata-authority.md and §30.45).
+The exact request ABI, metadata/frame token association and mixed SDR/HDR
+aggregation policy remain open. No Xserver source code, RandR property ABI,
+Present wire ABI or HDR extension wire ABI was changed by this audit.
 
 
 
 ## 30.45 — Multi-CRTC Present fan-out failure semantics (source audit, 2026-12-01)
+
+Source audit against `X11Libre/xserver:master` at
+`ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`. This expands the multi-CRTC
+validation item in §30.44. It records current behavior and design options;
+it does not authorize an implementation or choose the v1 policy.
+
+### Verified current behavior
+
+- `ms_do_pageflip()` imports one shared framebuffer and independently queues
+  a flip for each enabled CRTC. Each CRTC goes through
+  `queue_flip_on_crtc()` / `do_queue_flip_on_crtc()`; each
+  `drmmode_crtc_flip()` makes its own atomic commit (or legacy page-flip
+  ioctl). There is no single atomic transaction covering all active CRTCs.
+- `queue_flip_on_crtc()` increments the shared `flipdata->flip_count`
+  before submitting that CRTC's flip. If a later CRTC submission fails,
+  `ms_do_pageflip()` enters `error_undo`. When earlier submissions are still
+  outstanding, this path drops only its local reference and returns FALSE;
+  it does not cancel already-submitted CRTC commits.
+- `ms_pageflip_handler()` invokes the extension completion callback when the
+  last outstanding reference completes. It records the timestamp only for the
+  reference CRTC. `ms_pageflip_abort()` invokes the abort callback only when
+  its event is the last outstanding reference. Consequently, a fan-out with
+  both successful and failed CRTC submissions can still reach the normal
+  completion callback from the successful subset. If the reference CRTC was
+  the failed submission but a secondary CRTC succeeds, the stored reference
+  timestamp remains zero.
+- The Present core interprets a FALSE return from the DDX flip hook as a
+  failed flip and proceeds through its copy fallback. Thus a failure after
+  one or more CRTC commits were already queued is not an all-or-nothing
+  failure: queued commits may still land while Present also takes the copy
+  path. A metadata-bearing path must not treat this as a harmless rollback.
+- The atomic path in `drmmode_crtc_flip()` allocates and commits one atomic
+  request per CRTC. It does not currently combine the active CRTCs into one
+  DRM atomic transaction.
+
+### Consequences for metadata-bearing Present
+
+Framebuffer state and the matching connector metadata can be atomic *per
+CRTC*, but current fan-out is not atomic across CRTCs. If a later per-CRTC
+submission fails, previously queued commits cannot be assumed to disappear.
+Returning FALSE to Present after partial submission can therefore trigger a
+copy fallback while an earlier metadata-bearing physical flip is still live.
+Conversely, treating every partial fan-out as success needs explicit
+completion/timestamp semantics, especially when the reference CRTC is the
+one that failed.
+
+This is separate from the TearFree fake-flip/abort fallback already recorded
+in §30.44. Both paths must fail closed for metadata-bearing frames unless
+their physical-presentation semantics are explicitly defined.
+
+### Policy options — owner decision required
+
+1. **Single-active-CRTC v1 gate.** Reject metadata-bearing Present unless the
+   target configuration has exactly one active CRTC. This avoids partial
+   multi-CRTC fan-out in v1, at the cost of disabling the feature on extended
+   desktop and other multi-CRTC configurations until a later version.
+2. **Independent per-CRTC outcomes.** Treat each CRTC's framebuffer plus
+   connector metadata as its own atomic presentation. A successful CRTC may
+   advance while a failed CRTC retains its previous frame and metadata. The
+   DDX must not return FALSE into Present's copy fallback after any commit has
+   been submitted; reference-CRTC failure and completion timestamps need
+   defined handling. This preserves multi-monitor operation but requires
+   explicit partial-success semantics and regression coverage.
+3. **One multi-CRTC atomic transaction.** Refactor submission so all relevant
+   CRTC/plane/connector state is committed in one DRM atomic request. This
+   offers an all-or-nothing KMS transaction where supported, but requires
+   proving event delivery, async behavior, blob lifetime and compatibility
+   with the existing page-flip/TearFree machinery. No such mechanism was
+   established by this audit.
+
+The conservative recommendation is option 1 for the first metadata-bearing
+Present implementation unless the owner explicitly prefers the additional
+complexity of option 2 or 3. This is a recommendation, not an owner decision.
+
+### Required tests once a policy is selected
+
+- Multiple active CRTCs with the reference CRTC first and last in configuration
+  order; inject failure before the first submission and after one or more
+  successful submissions.
+- Verify that no metadata-bearing request can fall through to an untagged copy
+  after a physical commit has already been submitted.
+- Verify framebuffer and connector metadata remain paired on every CRTC that
+  does commit; failed CRTCs retain their previous effective state.
+- Verify Present completion mode, event lifetime, reference timestamp and
+  client serial behavior for full success, partial success and total failure.
+- Exercise cloned connectors sharing one CRTC separately from extended desktop
+  with independent CRTCs.
+
+No Xserver source, Present wire ABI, DRM atomic behavior, or HDR protocol ABI
+was changed by this audit.
+
+
+## 30.45 — Owner decision: final composed-frame metadata authority (2026-12-01)
+
+The owner approved the responsibility split recorded in
+decisions/2026-12-01--hdr-final-frame-metadata-authority.md:
+
+- With an explicitly negotiated color-managed compositor, that compositor
+  supplies metadata describing the final composed frame.
+- The Xserver validates the metadata and owns the KMS submission, associating
+  the metadata atomically with the exact physical framebuffer presentation.
+- Without that compositor contract, the Xserver supplies metadata only when
+  its own output path owns and can determine the final frame semantics. It
+  must not infer frame metadata from EDID sink capabilities or an arbitrary
+  source window; if semantics cannot be established, use safe non-HDR
+  signaling/fallback.
+- Dynamic metadata is deferred from v1.
+
+This does not decide the mixed SDR/HDR aggregation or tone-mapping policy,
+the exact public request/API, compositor authorization model, frame token or
+Present association mechanism, or wire ABI. In particular, it does not
+authorize a mutable per-output “latest metadata” slot.
+
+The metadata captured for a frame must follow the actual physical presentation:
+queued flips, multi-CRTC fan-out, clone outputs and TearFree fake-to-physical
+flip deferral. The KMS metadata blob must be committed atomically with the
+framebuffer/plane state for that physical presentation. Failed validation or
+atomic commit must not publish the new metadata as effective state.
+
+This is a design decision only. No Present-core, modesetting-DDX, KMS or
+protocol implementation is authorized by it.
+
+
+## 30.46 — Proposed one-shot Present companion request for final-frame metadata (2026-12-01)
+
+**Status: preferred design proposal for owner review; not wire-ABI approval or implementation authorization.**
+
+### Proposal
+
+Use a separate Color Management extension request to associate final composed-frame metadata with an existing Present request, without changing the Present wire protocol.
+
+Conceptual operation name: `AttachPresentFrameMetadata` (descriptive only; no extension name, opcode, request layout, field encoding or error number is assigned).
+
+The request identifies:
+- the target Window;
+- the exact `CARD32` Present serial used by the following `PresentPixmap`;
+- a bounded, typed v1 static final-frame metadata value.
+
+The server derives the sending Client. The metadata is supplied by the client that owns the negotiated color-managed compositor role; the exact role authorization and negotiation mechanism remain open. The metadata describes the complete final composed output frame after the compositor's spatial composition and compositor-owned tone/gamut mapping. It is not a per-window source description, sink capability, or partial-damage-only description.
+
+### One-shot pairing and lifetime
+
+- The companion request arms exactly one pending metadata record for that client.
+- The next `PresentPixmap` request from that client must match both Window and serial. On a match, the server consumes the pending record exactly once. On a mismatch, the Present request fails rather than silently presenting with stale or misassociated metadata, and the pending record is discarded.
+- A second companion request while one is armed is rejected. This bounds pending state to one record per client and avoids unbounded orphaned metadata queues.
+- The record is cleared on client disconnect and must not survive destruction/reuse of the target Window resource.
+- If the matching Present request fails validation or cannot be scheduled, the consumed metadata is released; it must never remain armed for a later request.
+- Present serial wrap/reuse is safe because the serial is used only for the one-shot wire pairing. Once consumed, the immutable metadata is attached to the server's unique internal Present event/frame object, not kept in a long-lived map keyed by the client serial.
+
+This intentionally limits pipelining to metadata/Present pairs per client. A client can pipeline multiple pairs in request order, but cannot arm several future frames at once.
+
+### Present-core capture and DDX handoff
+
+The natural ownership point is the existing `present_vblank` object: it already captures the Present serial, Window, Pixmap, fences and scheduling state. On a successful pairing, it owns an immutable reference to the metadata until completion, abort or destruction.
+
+Present generates a unique 64-bit internal `event_id` for the scheduled presentation. The existing modesetting Present hook receives that event ID for both real flips and TearFree fake flips. The metadata must therefore be retrievable/copyable by that event ID while the vblank object is live, then copied into the DDX-owned flip event. This avoids using the client-supplied 32-bit serial as a driver/KMS lifetime key.
+
+Do not casually append a callback to `present_screen_info`: it is a driver-facing structure in `include/present.h`, and current `present_screen_init()` copies the whole structure. A versioned extension would require version-aware size/copy handling so an older out-of-tree driver with the v1 structure is never over-read. A small additive accessor keyed by the internal event ID is a candidate that avoids changing the structure layout; its visibility, ownership/refcount contract and header placement still need review.
+
+### Physical presentation paths
+
+1. **Direct pageflip:** carry the immutable metadata from the Present event through the modesetting flip event and shared multi-CRTC flip data. Each CRTC's atomic request commits the matching connector metadata blob with that CRTC's framebuffer/plane state. Clone connectors attached to that CRTC receive the metadata for the shared frame.
+2. **TearFree fake-to-physical flip:** the fake Present flip must carry its metadata into the existing per-CRTC TearFree FIFO, alongside the current `tearfree_seq` generation. The later physical TearFree flip selects metadata from the same eligible queue generation that supplies the displayed contents. Existing TearFree notification code can retire multiple fake Present events on one physical flip; if those events are coalesced, the latest eligible metadata must describe the complete resulting frame and is the candidate for the physical commit. This relies on each metadata-bearing Present describing the complete post-update frame, even if its pixel update region is partial.
+3. **Ordinary copy path:** the existing Present copy path does not itself provide an exact physical framebuffer flip transaction. A metadata-bearing Present must not silently use this path. v1 should reject it before scheduling, or report a skipped presentation if a later flip attempt falls back to copy. The same fail-closed rule applies if a TearFree fake/physical flip cannot carry and commit the metadata. No stale or previous frame metadata may be substituted.
+
+The existing modesetting implementation fans one shared framebuffer flip out into separate per-CRTC commits. The metadata follows each CRTC commit, but partial success across CRTCs is possible today. Whether v1 requires coordinated rollback/disable behavior after a partial multi-CRTC failure remains an explicit design gate. Per-output metadata differences for extended-desktop outputs also remain open; the proposal initially assumes one frame metadata value for the shared submitted desktop frame.
+
+### KMS and failure semantics
+
+- The metadata blob is immutable for the frame and is committed atomically with the framebuffer/plane state for the actual physical presentation.
+- Persistent per-output colorspace/max-bpc state remains separate.
+- A validation or atomic-commit failure must not publish the new metadata as effective state. Do not retry the same frame through an untagged copy path while leaving HDR signaling enabled.
+- Unflip, DPMS, output disable, modeset and hotplug transitions must preserve or explicitly clear the effective metadata consistently with the framebuffer actually being scanned out.
+- Blob lifetime must cover all nonblocking per-CRTC commits and their abort/completion paths.
+
+### v1 scope and unresolved items
+
+The request carries **static** final-frame metadata only. Dynamic metadata remains deferred from v1. The exact typed fields, numeric units, bounds, extension operation/opcode, authorization, output selection, per-CRTC partial-failure policy and exact Present-core accessor/driver plumbing remain open.
+
+### Required tests
+
+- Raw Go XTS: correct Window/serial pairing; mismatched Window or serial; missing companion; duplicate armed request; one-shot consumption; serial wrap/reuse; client disconnect; Window destruction/XID reuse; both client byte orders.
+- Present-core tests: metadata ownership/refcount through queue, wait fence, flip-ready queue, completion, abort, failed scheduling and Window destruction.
+- modesetting tests: direct flip, queued flip, multi-CRTC fan-out, clone connectors, TearFree generation deferral/coalescing, copy-only rejection, flip failure, unflip, DPMS, hotplug and DRM blob lifetime.
+- End-to-end HDR XTS remains gated by `XTS_HDR=1` and requires a genuinely HDR-capable server. Do not invent a wire test before the request ABI is approved.
+
+This proposal refines the candidate association described in §30.44. It does not change the owner-approved metadata authority in §30.45 and does not authorize implementation.
+
+
+## 30.47 — Present event lookup and TearFree generation/failure audit (2026-12-01)
+
+Source audit against `X11Libre/xserver:master` at
+`ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`. This refines §30.46 using
+the current Present core and modesetting implementation. It is source evidence
+and a design constraint, not implementation authorization.
+
+### Present-core event lookup: an important callback-context detail
+
+- `present_scmd_event_id` assigns a unique server-side 64-bit `event_id`
+  before the new `present_vblank` is queued. The vblank retains Window,
+  Pixmap, client serial, fences, scheduling state and the event ID until its
+  completion/destruction path.
+- For a direct flip, `present_execute()` puts the vblank on
+  `present_flip_queue` before calling the DDX `flip` hook. A lookup that
+  scans the normal Present queues can find it in that case.
+- The TearFree fake-flip path is different. `present_execute()` first removes
+  the vblank from its queue, performs `present_execute_copy()`, and then calls
+  the DDX `flip` hook with a NULL pixmap. Only after that callback succeeds
+  does it reinsert the vblank on `present_exec_queue`. Therefore, an accessor
+  that merely searches `present_exec_queue` and `present_flip_queue` will
+  fail precisely for the TearFree callback where the metadata is needed.
+- A low-impact accessor can remain outside the driver-facing
+  `present_screen_info` ABI, but its lookup contract must include the vblank
+  currently executing the synchronous DDX flip callback. One candidate is a
+  private, temporarily scoped `executing_vblank` pointer in
+  `present_screen_priv`, set/restored around both direct and fake
+  `present_flip()` calls. The accessor validates the supplied `event_id` and
+  copies the bounded immutable metadata into caller-owned storage; it must not
+  return a pointer whose lifetime ends when the callback returns.
+- The DDX can then retain its own copy in `ms_present_vblank_event` and pass
+  the value into the relevant flip state. The Present vblank remains the
+  authoritative owner until completion/abort/destruction. This avoids a new
+  callback field in `present_screen_info` and avoids a long-lived lookup map.
+
+### TearFree queue eligibility and coalescing
+
+The current TearFree FIFO stores completion events, not frame metadata. The
+metadata selection behavior below is a proposed extension of the observed
+generation rules:
+
+- `ms_tearfree_dri_flip()` appends a fake Present event to the reference
+  CRTC's `dri_flip_list` and snapshots `trf->flip_seq` into
+  `flip->tearfree_seq`.
+- A zero `tearfree_seq` means the fake Present arrived while no physical
+  TearFree flip was pending and is eligible for the next physical flip.
+  A nonzero value means a physical flip was already pending; that Present is
+  deferred.
+- On successful physical completion, `ms_tearfree_dri_notify()` walks the
+  FIFO in order: zero-sequence entries are removed and notified, while
+  nonzero entries are reset to zero and deferred to the following physical
+  flip. Consequently, one physical flip can retire multiple FIFO entries.
+- The candidate metadata for a physical TearFree commit is the last FIFO
+  entry in the eligible zero-sequence group at the moment the physical flip
+  is prepared. Earlier eligible Presents have been coalesced into that
+  resulting screen image. This is valid only because each metadata value
+  describes the complete final composed frame after its Present update, not
+  merely that request's partial damage region. The metadata must be snapshotted
+  before the atomic commit; the later notification loop is a completion
+  mechanism, not the commit-selection point.
+- The current implementation registers a fake Present event only on the
+  reference CRTC, while physical TearFree flips are driven independently per
+  CRTC by the modesetting block handler. The existing FIFO therefore does not
+  itself provide a per-CRTC metadata association for every physical TearFree
+  commit. That association needs an explicit design if TearFree is retained
+  for multi-CRTC HDR output.
+
+### TearFree failure path is not metadata-safe today
+
+This is a concrete blocker for treating the current TearFree fallback as a
+successful HDR presentation:
+
+- `ms_tearfree_dri_abort_all()` deliberately invokes the normal completion
+  handler for every queued fake Present event, including when a TearFree
+  physical flip is aborted or no longer possible. The existing rationale is
+  that the pixel updates have already been blitted.
+- `ms_do_tearfree_flip()` calls that routine if queue-entry allocation fails.
+  If queuing the physical flip fails, its abort path also reaches
+  `ms_tearfree_flip_abort()`, which clears `flip_seq` and calls
+  `ms_tearfree_dri_abort_all()`.
+- In either failure case, `ms_do_tearfree_flip()` falls back to
+  `drmmode_copy_damage()` into the current front buffer
+  (`buf[idx ^ 1]`) without a framebuffer page flip. The driver block handler
+  then dispatches the damage. This fallback can update the scanned-out image
+  without an atomic framebuffer/metadata transaction, while the existing
+  fake Present event is still completed normally.
+- The same abort-all completion is used when a CRTC becomes inactive. Thus a
+  Present completion notification on this path is not evidence that the
+  corresponding metadata was committed with a physical frame.
+- For v1, a metadata-bearing Present must not be allowed to silently traverse
+  this path. Merely choosing the latest eligible FIFO entry is insufficient.
+  A valid design must either prevent this fallback for metadata-bearing
+  presentations and report a non-success/skip outcome, or provide a separately
+  specified safe transition to non-HDR signaling before any untagged content
+  can be treated as the effective output frame. The current code does neither.
+  Because the fallback writes damage into the current front buffer, the exact
+  recovery/rollback semantics need design work; this is not solved by changing
+  the completion callback alone.
+
+### Additional KMS and multi-CRTC constraints
+
+- The current `drmmode_crtc_flip()` can include HDR metadata in the same
+  transaction only on its atomic-modesetting path. The legacy path calls
+  `drmModePageFlip()`, which cannot include connector HDR metadata. A
+  metadata-bearing direct flip therefore requires an atomic KMS path or a
+  separately defined safe fallback.
+- `ms_do_pageflip()` submits independent commits to each active CRTC. If a
+  later CRTC fails after earlier CRTC commits were queued, the existing
+  error path drops its local reference but does not roll back those already
+  submitted commits. Partial multi-CRTC success is therefore a real existing
+  behavior, not merely a theoretical race. The v1 policy must define whether
+  HDR metadata-bearing presentation is restricted to a single CRTC, requires
+  a preflight/coordination strategy, or has an explicit partial-failure
+  recovery policy.
+- Clone connectors on one CRTC can share the same per-frame metadata value,
+  but extended-desktop CRTCs can commit independently. A single global
+  Present completion event does not prove that every CRTC has committed the
+  same frame metadata.
+
+### Design consequences and gates
+
+1. Keep the one-shot `(Client, Window, Present-Serial)` pairing and attach
+   immutable metadata to `present_vblank`; use the server `event_id` only
+   after that pairing.
+2. If the additive accessor is pursued, make it valid during the synchronous
+   DDX callback for both direct and fake flips, including the temporarily
+   unlinked fake-flip vblank. Prefer copy-out into DDX-owned storage over
+   borrowed pointers/refcount coupling.
+3. Treat the TearFree zero/nonzero sequence rule as the eligibility boundary;
+   select the last eligible metadata before physical commit. Do not select
+   metadata from completion callbacks.
+4. Do not claim TearFree metadata correctness until the abort/fallback path,
+   per-CRTC association and full-frame coalescing semantics have an explicit
+   design. Current normal completion notifications on fallback are not proof
+   of a KMS metadata commit.
+5. Define the v1 policy for non-atomic KMS and partial multi-CRTC failure
+   before implementation. No metadata-bearing presentation may fall back to
+   an untagged copy while HDR signaling remains effective.
+
+### Required focused tests
+
+- Present accessor returns the correct metadata during a direct-flip callback
+  and during the TearFree fake-flip callback while the vblank is temporarily
+  absent from both global queues; it rejects a mismatched/stale event ID.
+- Metadata copy-out remains valid after the Present vblank is destroyed, and
+  all ownership is released on completion, abort and scheduling failure.
+- TearFree FIFO: multiple eligible entries coalesce and select the last
+  eligible metadata; entries appended while a flip is pending are deferred
+  exactly one generation.
+- TearFree queue-allocation failure, physical commit failure/abort and CRTC
+  disable must never report a successful metadata-bearing physical commit or
+  leave stale HDR signaling active.
+- Direct multi-CRTC: force a later CRTC commit to fail after an earlier one
+  succeeds and verify the selected v1 policy; cover clone connectors
+  separately from extended-desktop CRTCs.
+- Non-atomic KMS must reject metadata-bearing flip submission rather than
+  silently using `drmModePageFlip()`.
+
+No Xserver source, Present wire ABI, driver-facing `present_screen_info`
+layout, HDR extension ABI or implementation was changed by this audit.
+
+
+## 30.48 — Candidate fail-closed v1 Present eligibility policy (2026-12-01)
+
+This is a conservative implementation-boundary proposal derived from §30.47.
+It is **not yet an owner decision** and does not authorize implementation.
+
+### Existing Present-core skip mechanism
+
+The current Present core already has a suitable non-copy completion path:
+
+- `present_vblank_scrap()` signals the pixmap idle/release synchronization,
+  drops the vblank's pixmap reference, and clears its pixmap/flip state.
+- `present_execute_post()` reports `PresentCompleteModeSkip` when the
+  vblank no longer has a pixmap.
+- These helpers can be used before copying or after a failed direct flip, so
+  the client receives an ordinary Present completion/idle lifecycle without
+  presenting the frame through an untagged copy.
+
+### Conservative v1 candidate
+
+Require every metadata-bearing Present to use a direct pageflip:
+
+1. If the scheduled `present_vblank` is not eligible for a direct flip
+   (`vblank->flip == FALSE`), scrap it and complete it as
+   `PresentCompleteModeSkip` **before** `present_execute_copy()`. This
+   excludes ordinary copy and the TearFree fake-flip path from metadata-bearing
+   v1 presentations.
+2. If the DDX direct-flip callback rejects the request or the KMS submission
+   fails, do not fall through to `present_execute_copy()`. Scrap the vblank
+   and report `PresentCompleteModeSkip`; release the metadata without making
+   it effective.
+3. In the modesetting DDX, reject a metadata-bearing direct flip when
+   `ms->atomic_modeset` is false. The legacy `drmModePageFlip()` path cannot
+   commit connector HDR metadata atomically with the framebuffer.
+4. Keep TearFree enabled for ordinary content, but do not claim metadata-bearing
+   Present support through TearFree in v1. The compositor can still submit a
+   metadata-bearing frame when the existing direct-flip eligibility checks
+   pass; otherwise it receives a skipped completion and may choose its own
+   fallback policy.
+5. Keep the existing multi-CRTC partial-success question separate. A failed
+   later CRTC may follow an already queued successful CRTC commit. At minimum,
+   the Present request must not be retried as an untagged copy. The owner must
+   decide whether v1 accepts independently consistent per-CRTC outcomes with
+   an overall skipped completion, or restricts metadata-bearing Present to a
+   single CRTC until coordinated multi-CRTC semantics are available.
+
+This boundary deliberately gives up TearFree metadata presentation initially
+rather than claiming correctness for the current abort/fallback behavior. It
+also reuses Present's existing skip/idle semantics instead of inventing a new
+completion mode or changing the Present wire ABI.
+
+### Direct-flip eligibility and coverage
+
+The current modesetting direct-flip check is restrictive: pageflipping and
+glamor must be available; the server must own the VT; no DRI2 flip, pending
+modeset, visible sprites or rotated CRTC may block it; the window and pixmap
+must match screen bounds; and the buffer format/modifier must be supported by
+all active CRTCs. The metadata-bearing path must not bypass these checks.
+
+Focused tests should verify:
+- metadata-bearing copy-only/TearFree requests are skipped before any pixel
+  copy or fake-flip registration;
+- direct-flip callback rejection and non-atomic KMS produce Skip plus normal
+  Idle/release signaling, with no copy fallback;
+- atomic direct-flip success commits metadata with each submitted CRTC frame;
+- partial multi-CRTC failure follows the explicitly selected v1 policy and
+  never falls back to an untagged copy;
+- ordinary non-metadata Present copy/TearFree behavior remains unchanged.
+
+No owner decision, Xserver source change, Present wire ABI change or HDR
+extension ABI change is made by this proposal.
+
+
+## 30.49 — Multi-CRTC Present fan-out failure semantics (source audit, 2026-12-01)
 
 Source audit against `X11Libre/xserver:master` at
 `ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`. This expands the multi-CRTC
