@@ -1541,3 +1541,25 @@ Further Screens reuse it and inherit passed-FD master semantics. Final entity
 release closes only that duplicate; it never closes the external original.
 Borrowed `XF86_PDEV_SERVER_FD` remains non-closing. Details in spec §30.74.
 No Xserver source change.
+
+
+
+## 2026-12-01 — FD event epoch refinement and borrowed-FD correction (§§30.75–30.76)
+
+The event-stream model must distinguish FD ownership from underlying DRM
+`struct file` lifetime. The global `xf86DRMMasterFd` path duplicates the
+external descriptor and returns before registering that duplicate in
+`modesettingEntRec.fd/fd_ref`, causing the refcount underflow/leak previously
+identified. A retained entity-owned duplicate is a candidate so the shared
+open-file event stream survives Screen removal.
+
+Correction to spec §30.75: `XF86_PDEV_SERVER_FD` does fall through the common
+success path and is already stored in `ms_ent->fd` with `fd_ref=1`; sibling
+Screens reuse/increment it. Final FreeScreen intentionally skips close and
+clears the stored fd. Its refcount is therefore not the passed-FD bug, though
+an explicit borrowed ownership kind remains desirable.
+
+Queue records need a per-underlying-file event epoch separate from stable
+per-entity/per-CRTC state and physical transition ownership. DDX-owned file
+close/reopen starts a new event epoch; passed duplicates and borrowed FDs may
+outlive Screens. See spec §§30.75–30.76. No Xserver source change.
