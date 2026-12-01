@@ -966,3 +966,35 @@ Next: turn this policy into a narrowly scoped Present/modesetting implementation
 plan, first tracing the precise pre-submit eligibility point and how to
 guarantee the Skip path before any copy or KMS submission. Keep implementation
 separate until its code-level acceptance criteria and tests are reviewed.
+
+
+## 2026-12-01 — Present v1 source-level implementation plan
+
+Current Xserver master rechecked at `ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`.
+Source audit for the owner-approved single-active-CRTC policy is recorded in
+spec §30.51.
+
+- Present core currently falls from a failed direct flip into copy and possibly
+  TearFree fake-flip. Metadata-bearing vblanks therefore need early Skip both
+  when initially flip-ineligible and when the DDX direct-flip callback rejects.
+- Reuse `present_vblank_scrap()` plus `present_execute_post()` to produce the
+  existing Skip/Idle lifecycle; perform this after acquire-fence readiness and
+  before copy/fake-flip/KMS work.
+- Modesetting already counts active CRTCs with `xf86_crtc_on()`, whose
+  predicate is enabled plus DPMS On. The current eligibility check accepts
+  any nonzero count. Add an exact-one-CRTC preflight at the metadata-bearing
+  DDX callback and a second check immediately before the generic pageflip
+  loop queues any CRTC.
+- Keep the driver-facing `present_screen_info` layout unchanged; use internal
+  immutable vblank metadata plus a copy-out accessor. DDX must own its own
+  metadata/blob lifetime through DRM completion/abort.
+- New blocker: current `ms_present_flip_abort()` only frees the DDX event and
+  does not report a failed flip to Present core. Define an exactly-once abort
+  handoff and Skip/Idle cleanup before implementation.
+- No Xserver code or ABI has been changed. Implementation remains gated on
+  review of this lifecycle plan and abort semantics.
+
+Relevant files: `Xext/present/present_vblank.c`,
+`Xext/present/present_scmd.c`,
+`hw/xfree86/drivers/video/modesetting/present.c`,
+`pageflip.c`, `vblank.c`, and `drmmode_display.c`.
