@@ -1282,3 +1282,29 @@ conservative. Details in spec §30.62; no source or ABI change.
   so it cannot presently provide reliable success evidence for a tracker.
 - A complete tracker must observe common KMS operations, multi-CRTC effects,
   direct PRIME pageflips and each per-CRTC FB selected. No code change.
+
+
+## 2026-12-01 — Blocking KMS completion semantics (§30.65)
+
+- A non-TEST_ONLY AtomicCommit without NONBLOCK invokes the driver's
+  blocking atomic_commit callback. The generic helper runs commit tail inline,
+  but its default tail waits for VBlank (not flip_done); vblank-get failures
+  are skipped and a one-second timeout is logged but not propagated.
+  Custom drivers may implement a different callback/tail. Thus success is
+  not a universal old-FB retirement token.
+- GETPLANE reads DRM software plane state. Nonblocking atomic commit swaps
+  software state before asynchronous hardware commit, so GETPLANE can report
+  the new FB before physical scanout changes. Use only for initial discovery
+  or reconciliation when no transition is pending.
+- Legacy modesetting's drmmode_crtc_flip() may call SETPLANE with the target FB
+  when source coordinates change, then call PAGE_FLIP with that same FB.
+  Successful SETPLANE is already a scanout transition even if PAGE_FLIP later
+  fails; this needs explicit handling.
+- OUT_FENCE_PTR is the clearest generic atomic physical-completion token
+  found: per-CRTC fence signals when the commit's framebuffers have scanned
+  out. Optional, atomic-only; legacy paths still need driver-specific
+  guarantees or conservative quarantine. DPMS currently ignores commit
+  return and cannot support reliable success accounting.
+- State model must distinguish requested/accepted software state,
+  in-flight physical transition and confirmed physical completion. No source
+  changes.
