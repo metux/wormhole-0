@@ -1807,3 +1807,31 @@ queries returned no records for the latest branch commit. Current branch HEAD
 is fdc8ded74b5d5573b90c3cf84af436a0ea7af78d, 17 ahead / 0 behind master.
 PR #4240 remains untouched. Next: add regression coverage, audit cursor and
 HDR metadata lifetimes, and test the conservative plane-query fallback.
+
+
+### 2026-12-01 — Cursor and HDR metadata lifecycle audit (§30.87)
+
+Commit 371e597a5c91c9d3f4d4b4e1df6d47a1c73741d9 makes hardware cursor hide
+failures observable: cursor_up is cleared only after drmModeSetCursor(handle
+0) succeeds, and drmmode_free_bos retries before GBM BO destruction. CloseScreen
+already calls xf86_cursors_fini before freeing BOs; LeaveVT makes a later
+xf86_hide_cursors attempt before dropping master. If all attempts fail, the
+kernel cursor state retains its GEM object reference after userspace closes
+the GBM handle, so storage remains pinned; a stale cursor may remain visible.
+Cursor is not part of the FB-ID registry.
+
+The modesetting DDX currently has no HDR_OUTPUT_METADATA property handling or
+HDR metadata blob creation. Existing property-blob uses are mode blobs plus
+ephemeral CTM and gamma-LUT blobs. Final-frame HDR metadata must be added to
+the same atomic request as the target FB/plane state, under the §9.3
+compositor/server authority decision; dynamic metadata remains deferred and
+mixed SDR/HDR aggregation remains open. Blob references across nonblocking
+commit, replacement, disable and hotplug still need exact kernel-lifetime
+verification.
+
+Commit d94c9225701c3478f7092e53e57ade7a782a0916 adds retirement sweeps after
+successful global DPMS and output-disable atomic commits, completing the
+currently audited synchronous modeset/disable triggers.
+
+Current Xserver branch HEAD: d94c9225701c3478f7092e53e57ade7a782a0916; compare against master to be refreshed
+before next code operation. No build/runtime test; no CI records.

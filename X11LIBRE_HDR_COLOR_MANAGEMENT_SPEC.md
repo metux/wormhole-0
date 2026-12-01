@@ -5971,3 +5971,66 @@ predicate. It also removes the former double-destroy path for new_front_bo.
 
 PR #4240 remains untouched. New work continues on
 feature/hdr-color-management.
+
+
+## 30.87 — Cursor teardown and HDR metadata audit (2026-12-01)
+
+### Cursor BO lifetime
+
+The hardware cursor path is not an FB-ID scanout path. It submits a GBM BO's
+GEM handle through drmModeSetCursor[2], so the retired-FB registry cannot
+identify it by FB ID.
+
+CloseScreen calls xf86_cursors_fini() before drmmode_free_bos(), which invokes
+the CRTC hide hook. The old hide hook marked cursor_up false before issuing
+drmModeSetCursor(handle=0) and ignored ioctl failure. Commit
+371e597a5c91c9d3f4d4b4e1df6d47a1c73741d9 changes this: cursor_up is cleared
+only after successful disable, failures are logged, and drmmode_free_bos()
+retries before destroying the userspace GBM handle. LeaveVT also calls
+xf86_hide_cursors() before dropping DRM master.
+
+If all hide attempts fail, the kernel cursor state retains its GEM object
+reference after GBM closes the userspace handle, so backing storage remains
+kernel-owned; the remaining issue is a stale visible cursor until a later
+successful hide or CRTC disable, not premature GEM memory release. Cursor
+state remains outside the FB registry.
+
+### HDR metadata blob lifetime
+
+There is currently no HDR_OUTPUT_METADATA property handling or HDR metadata
+blob creation in the modesetting DDX on the HDR branch. Existing blob paths
+are:
+- mode blobs retained in the per-CRTC mode list until drm_mode_destroy();
+- CTM blobs created, assigned through drmModeObjectSetProperty(), then their
+  userspace blob handles destroyed;
+- gamma-LUT blobs handled similarly.
+
+The CTM/gamma paths are not a substitute for frame-associated HDR metadata.
+The approved §9.3 direction requires final-composed-frame metadata from the
+negotiated compositor handoff (or from a server-owned output path only when
+the server can determine the final frame semantics). The metadata must be
+applied in the same atomic KMS transaction as the FB/plane state for that
+presentation. Do not copy EDID sink capability metadata or arbitrary source
+window metadata into HDR_OUTPUT_METADATA. Dynamic metadata is deferred from
+v1; mixed SDR/HDR aggregation remains open.
+
+The FB retirement registry does not own property blobs. When HDR metadata is
+implemented, validate the static payload before arming the transaction, add
+the blob to the same atomic request as the target FB, and preserve the last
+valid output state on TEST_ONLY/commit failure. Verify blob references across
+nonblocking commit, replacement, disable and hotplug against the exact kernel
+property-state lifetime before deciding whether any userspace blob handle
+must be retained past ioctl return.
+
+### Additional retirement triggers
+
+The registry is also swept after successful global DPMS atomic commits and
+successful output-disable atomic commits. The global DPMS path now records the
+atomic commit result instead of unconditionally treating the request as
+successful for retirement purposes. Per-CRTC DPMS and modeset sweeps remain
+in place.
+
+No build or runtime test has been run. No CI records are available for the
+current branch HEAD. Cursor teardown has diagnostic/retry handling but no
+separate cursor-handle registry; HDR metadata blob handling remains
+unimplemented.
