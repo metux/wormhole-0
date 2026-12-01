@@ -1649,3 +1649,22 @@ Physical retirement and stable CRTC lifetime are not implemented yet.
 No local build/test was run; GitHub returned no status records for the new
 commit. Branch is 4 ahead / 0 behind master. PR #4240 remains untouched.
 See normative spec §30.80.
+
+
+
+## 2026-12-01 — Late DRM event after RandR close guard (§30.81)
+
+Inspection of `xf86CrtcCloseScreen()` showed that it clears
+`crtc->randr_crtc` while kernel-queued event records can remain after
+`ms_vblank_close_screen()` aborts their logical callbacks. The event handler
+could then attempt to re-arm a wait through the null RandR pointer.
+
+Added a guard after consuming/retiring completed queue records and updating
+MSC scheduling state. Late events can now be consumed without re-arming a
+detached CRTC. Commit:
+`39decf0285312c262fd23e7ab3dbd4042033fe03`.
+
+This does not yet remove `xf86CrtcPtr` from queue entries or introduce
+reference-counted entity-owned CRTC state. No local build/test; no CI status
+records. HDR branch is 5 ahead / 0 behind master. PR #4240 untouched.
+See normative spec §30.81.
