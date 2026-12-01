@@ -962,9 +962,11 @@ Normative record:
 - `X11LIBRE_HDR_COLOR_MANAGEMENT_SPEC.md`, §§30.49–30.50.
 - `decisions/2026-12-01--hdr-single-crtc-present-v1.md`.
 
-The source-level implementation plan and the asynchronous-abort blocker are
-now recorded in spec §30.51. Do not start implementation until the abort
-handoff, ownership/lifetime rules and acceptance tests have been reviewed.
+The source-level implementation plan and the refined DDX queue-abort audit
+are recorded in spec §30.51. Do not translate a DDX queue abort directly into
+Present Skip/Idle: it does not prove that KMS did not accept or complete the
+flip. The metadata/Present one-shot pairing remains a proposal in §30.46;
+wire fields and authorization are not yet approved.
 
 
 ## 2026-12-01 — Present v1 source-level implementation plan
