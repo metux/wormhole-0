@@ -3363,3 +3363,82 @@ scanout lifetime extends beyond the event.
   queue semantics.
 
 No Xserver code or ABI change was made by this audit.
+
+
+## 30.53 — Kernel atomic-state references vs userspace Present lifetime (source audit, 2026-12-01)
+
+A complementary audit of `torvalds/linux:master` at
+`19cc08c1a6a650f8e54c0461ff198be6448f425d` refines the resource-lifetime
+language in §§30.51–30.52. This is generic DRM-core source evidence; the target
+kernel/driver support matrix must still be checked before implementation.
+
+### Verified DRM-core reference ownership
+
+- The generic connector atomic property handler for
+  `HDR_OUTPUT_METADATA` uses `drm_property_replace_blob_from_id()` to update
+  `drm_connector_state::hdr_output_metadata`.
+- `drm_property_replace_blob_from_id()` looks up and references the blob;
+  `drm_property_replace_blob()` takes a state-owned reference and releases
+  the prior state's reference. The active connector state therefore owns the
+  HDR metadata blob independently of the userspace blob ID.
+- `drm_mode_destroyblob_ioctl()` drops the userspace file's blob reference.
+  It does not destroy a blob still referenced by an active connector state.
+  Consequently, after a successful atomic commit has installed the property,
+  the userspace blob ID need not itself remain allocated merely to keep the
+  metadata active. The KMS connector state retains the blob until a later
+  state replaces or clears it.
+- `drm_atomic_set_fb_for_plane()` uses `drm_framebuffer_assign()` to
+  reference the framebuffer in plane state. Atomic state lifetime documentation
+  describes the new object states becoming active after the state swap and
+  the prior states being destroyed only after commit-state references retire.
+  The active plane state therefore owns a kernel framebuffer reference for the
+  current scanout.
+- `drm_crtc_commit_wait()` distinguishes hardware programming completion
+  (`hw_done`) from flip completion (`flip_done`). A nonblocking atomic
+  commit's successful return is acceptance, not proof that the new frame has
+  already reached scanout.
+
+### Corrected lifetime distinction
+
+Do not conflate three different objects:
+
+1. **Userspace blob handle:** the DRM blob ID created by
+   `drmModeCreatePropertyBlob()`. Once the atomic connector state has taken
+   its reference on a successful commit, the handle can be destroyed without
+   clearing the active property.
+2. **Kernel active connector/plane state:** owns references to the HDR blob
+   and framebuffer for as long as that state is active. The previous state's
+   references retire as the atomic commit machinery completes and releases
+   the old state.
+3. **Xserver Present/client buffer ownership:** independent of kernel object
+   references. The client must not receive Present Idle/release for a pixmap
+   while it may still be scanned out or written by KMS. The DRM pageflip event
+   indicates the new frame became current; a later confirmed replacement is
+   what retires that frame for client reuse.
+
+Thus the v1 DDX does not necessarily need to retain the userspace blob ID for
+the entire scanout interval. It does need correct metadata values/effective
+configuration bookkeeping where required, and it must retain the Present
+pixmap/client ownership until the existing Present lifecycle proves reuse is
+safe. The kernel's connector/plane state owns the actual KMS blob/framebuffer
+references.
+
+### Consequences for queue-retirement design
+
+- The queue-retirement problem remains real: an accepted pageflip whose
+  userspace event is cancelled must still be reconciled with the physical
+  commit and Present buffer ownership.
+- The accepted event record must survive until its DRM event or a proven
+  teardown/reconciliation outcome. It may suppress logical client completion,
+  but must not lose the physical transition.
+- On the pageflip event, transition the tracked current-scanout identity to
+  the newly committed frame. Do not release that new frame's Present pixmap
+  merely because its own flip event arrived.
+- On the next confirmed replacement/disable, retire the previous current
+  frame and allow its Present release/Idle path exactly once.
+- Destroying the userspace blob ID after successful commit is compatible with
+  the kernel's state-owned blob reference, but this does not authorize dropping
+  the Present/client buffer reference or forgetting which metadata is effective.
+
+This refines the candidate model in §30.52; it does not eliminate the need for
+a DDX event-retirement state machine. No Xserver code or ABI change was made.
