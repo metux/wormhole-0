@@ -2682,3 +2682,165 @@ The request carries **static** final-frame metadata only. Dynamic metadata remai
 - End-to-end HDR XTS remains gated by `XTS_HDR=1` and requires a genuinely HDR-capable server. Do not invent a wire test before the request ABI is approved.
 
 This proposal refines the candidate association described in §30.44. It does not change the owner-approved metadata authority in §30.45 and does not authorize implementation.
+
+
+## 30.47 — Present event lookup and TearFree generation/failure audit (2026-12-01)
+
+Source audit against `X11Libre/xserver:master` at
+`ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`. This refines §30.46 using
+the current Present core and modesetting implementation. It is source evidence
+and a design constraint, not implementation authorization.
+
+### Present-core event lookup: an important callback-context detail
+
+- `present_scmd_event_id` assigns a unique server-side 64-bit `event_id`
+  before the new `present_vblank` is queued. The vblank retains Window,
+  Pixmap, client serial, fences, scheduling state and the event ID until its
+  completion/destruction path.
+- For a direct flip, `present_execute()` puts the vblank on
+  `present_flip_queue` before calling the DDX `flip` hook. A lookup that
+  scans the normal Present queues can find it in that case.
+- The TearFree fake-flip path is different. `present_execute()` first removes
+  the vblank from its queue, performs `present_execute_copy()`, and then calls
+  the DDX `flip` hook with a NULL pixmap. Only after that callback succeeds
+  does it reinsert the vblank on `present_exec_queue`. Therefore, an accessor
+  that merely searches `present_exec_queue` and `present_flip_queue` will
+  fail precisely for the TearFree callback where the metadata is needed.
+- A low-impact accessor can remain outside the driver-facing
+  `present_screen_info` ABI, but its lookup contract must include the vblank
+  currently executing the synchronous DDX flip callback. One candidate is a
+  private, temporarily scoped `executing_vblank` pointer in
+  `present_screen_priv`, set/restored around both direct and fake
+  `present_flip()` calls. The accessor validates the supplied `event_id` and
+  copies the bounded immutable metadata into caller-owned storage; it must not
+  return a pointer whose lifetime ends when the callback returns.
+- The DDX can then retain its own copy in `ms_present_vblank_event` and pass
+  the value into the relevant flip state. The Present vblank remains the
+  authoritative owner until completion/abort/destruction. This avoids a new
+  callback field in `present_screen_info` and avoids a long-lived lookup map.
+
+### TearFree queue eligibility and coalescing
+
+The current TearFree FIFO stores completion events, not frame metadata. The
+metadata selection behavior below is a proposed extension of the observed
+generation rules:
+
+- `ms_tearfree_dri_flip()` appends a fake Present event to the reference
+  CRTC's `dri_flip_list` and snapshots `trf->flip_seq` into
+  `flip->tearfree_seq`.
+- A zero `tearfree_seq` means the fake Present arrived while no physical
+  TearFree flip was pending and is eligible for the next physical flip.
+  A nonzero value means a physical flip was already pending; that Present is
+  deferred.
+- On successful physical completion, `ms_tearfree_dri_notify()` walks the
+  FIFO in order: zero-sequence entries are removed and notified, while
+  nonzero entries are reset to zero and deferred to the following physical
+  flip. Consequently, one physical flip can retire multiple FIFO entries.
+- The candidate metadata for a physical TearFree commit is the last FIFO
+  entry in the eligible zero-sequence group at the moment the physical flip
+  is prepared. Earlier eligible Presents have been coalesced into that
+  resulting screen image. This is valid only because each metadata value
+  describes the complete final composed frame after its Present update, not
+  merely that request's partial damage region. The metadata must be snapshotted
+  before the atomic commit; the later notification loop is a completion
+  mechanism, not the commit-selection point.
+- The current implementation registers a fake Present event only on the
+  reference CRTC, while physical TearFree flips are driven independently per
+  CRTC by the modesetting block handler. The existing FIFO therefore does not
+  itself provide a per-CRTC metadata association for every physical TearFree
+  commit. That association needs an explicit design if TearFree is retained
+  for multi-CRTC HDR output.
+
+### TearFree failure path is not metadata-safe today
+
+This is a concrete blocker for treating the current TearFree fallback as a
+successful HDR presentation:
+
+- `ms_tearfree_dri_abort_all()` deliberately invokes the normal completion
+  handler for every queued fake Present event, including when a TearFree
+  physical flip is aborted or no longer possible. The existing rationale is
+  that the pixel updates have already been blitted.
+- `ms_do_tearfree_flip()` calls that routine if queue-entry allocation fails.
+  If queuing the physical flip fails, its abort path also reaches
+  `ms_tearfree_flip_abort()`, which clears `flip_seq` and calls
+  `ms_tearfree_dri_abort_all()`.
+- In either failure case, `ms_do_tearfree_flip()` falls back to
+  `drmmode_copy_damage()` into the current front buffer
+  (`buf[idx ^ 1]`) without a framebuffer page flip. The driver block handler
+  then dispatches the damage. This fallback can update the scanned-out image
+  without an atomic framebuffer/metadata transaction, while the existing
+  fake Present event is still completed normally.
+- The same abort-all completion is used when a CRTC becomes inactive. Thus a
+  Present completion notification on this path is not evidence that the
+  corresponding metadata was committed with a physical frame.
+- For v1, a metadata-bearing Present must not be allowed to silently traverse
+  this path. Merely choosing the latest eligible FIFO entry is insufficient.
+  A valid design must either prevent this fallback for metadata-bearing
+  presentations and report a non-success/skip outcome, or provide a separately
+  specified safe transition to non-HDR signaling before any untagged content
+  can be treated as the effective output frame. The current code does neither.
+  Because the fallback writes damage into the current front buffer, the exact
+  recovery/rollback semantics need design work; this is not solved by changing
+  the completion callback alone.
+
+### Additional KMS and multi-CRTC constraints
+
+- The current `drmmode_crtc_flip()` can include HDR metadata in the same
+  transaction only on its atomic-modesetting path. The legacy path calls
+  `drmModePageFlip()`, which cannot include connector HDR metadata. A
+  metadata-bearing direct flip therefore requires an atomic KMS path or a
+  separately defined safe fallback.
+- `ms_do_pageflip()` submits independent commits to each active CRTC. If a
+  later CRTC fails after earlier CRTC commits were queued, the existing
+  error path drops its local reference but does not roll back those already
+  submitted commits. Partial multi-CRTC success is therefore a real existing
+  behavior, not merely a theoretical race. The v1 policy must define whether
+  HDR metadata-bearing presentation is restricted to a single CRTC, requires
+  a preflight/coordination strategy, or has an explicit partial-failure
+  recovery policy.
+- Clone connectors on one CRTC can share the same per-frame metadata value,
+  but extended-desktop CRTCs can commit independently. A single global
+  Present completion event does not prove that every CRTC has committed the
+  same frame metadata.
+
+### Design consequences and gates
+
+1. Keep the one-shot `(Client, Window, Present-Serial)` pairing and attach
+   immutable metadata to `present_vblank`; use the server `event_id` only
+   after that pairing.
+2. If the additive accessor is pursued, make it valid during the synchronous
+   DDX callback for both direct and fake flips, including the temporarily
+   unlinked fake-flip vblank. Prefer copy-out into DDX-owned storage over
+   borrowed pointers/refcount coupling.
+3. Treat the TearFree zero/nonzero sequence rule as the eligibility boundary;
+   select the last eligible metadata before physical commit. Do not select
+   metadata from completion callbacks.
+4. Do not claim TearFree metadata correctness until the abort/fallback path,
+   per-CRTC association and full-frame coalescing semantics have an explicit
+   design. Current normal completion notifications on fallback are not proof
+   of a KMS metadata commit.
+5. Define the v1 policy for non-atomic KMS and partial multi-CRTC failure
+   before implementation. No metadata-bearing presentation may fall back to
+   an untagged copy while HDR signaling remains effective.
+
+### Required focused tests
+
+- Present accessor returns the correct metadata during a direct-flip callback
+  and during the TearFree fake-flip callback while the vblank is temporarily
+  absent from both global queues; it rejects a mismatched/stale event ID.
+- Metadata copy-out remains valid after the Present vblank is destroyed, and
+  all ownership is released on completion, abort and scheduling failure.
+- TearFree FIFO: multiple eligible entries coalesce and select the last
+  eligible metadata; entries appended while a flip is pending are deferred
+  exactly one generation.
+- TearFree queue-allocation failure, physical commit failure/abort and CRTC
+  disable must never report a successful metadata-bearing physical commit or
+  leave stale HDR signaling active.
+- Direct multi-CRTC: force a later CRTC commit to fail after an earlier one
+  succeeds and verify the selected v1 policy; cover clone connectors
+  separately from extended-desktop CRTCs.
+- Non-atomic KMS must reject metadata-bearing flip submission rather than
+  silently using `drmModePageFlip()`.
+
+No Xserver source, Present wire ABI, driver-facing `present_screen_info`
+layout, HDR extension ABI or implementation was changed by this audit.
