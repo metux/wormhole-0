@@ -1394,3 +1394,24 @@ borrowed descriptors; how to split the existing queue minimally; how a new
 file epoch initializes per-CRTC MSC state; and how legacy quarantine ends on
 device/process teardown. This is a proposal, not implementation authorization.
 No Xserver source or ABI change.
+
+
+
+## 2026-12-01 — Conditional fenced replacement recovery (§30.69)
+
+Linux master source/docs were checked for per-CRTC atomic commit ordering:
+`Documentation/gpu/drm-kms.rst`,
+`drivers/gpu/drm/drm_atomic_helper.c`, and
+`drivers/gpu/drm/drm_atomic.c` at
+`19cc08c1a6a650f8e54c0461ff198be6448f425d`.
+
+A later atomic replacement/disable on the same CRTC, with OUT_FENCE_PTR,
+is a candidate recovery barrier after an old DRM event recipient disappears.
+The fence signals at the later commit's `flip_done`; standard atomic helper
+paths track per-CRTC dependencies and prevent nonblocking commits from getting
+ahead of an unfinished previous commit. However, helper dependency waits can
+time out, and custom drivers must implement the ordering contract correctly.
+Therefore this is conditional, not a generic guarantee for a hung/broken
+driver. It must replace every plane that can reference the old FB, be handled
+per CRTC, and only release resources after the replacement fence signals.
+See spec §30.69. No source or ABI change.
