@@ -5533,3 +5533,46 @@ hotplug, multi-Screen and regeneration cases from §30.73 remain required.
 
 This is source evidence and an implementation constraint, not a claim that
 the queue or physical-retirement redesign has been implemented.
+
+
+
+## 30.80 — Entity-scoped DRM event queue and notifier lifetime (2026-12-01)
+
+Implementation commit on `X11Libre/xserver:feature/hdr-color-management`:
+`8150c9f8c85cd89aef0d492e7143cc56ca52cdef`.
+
+The following bounded part of the queue redesign is now implemented:
+
+- The global queue is initialized once per X server generation rather than
+  once per ScreenInit. Multiple screens in one generation no longer reset
+  each other's outstanding queue entries.
+- Queue entries retain their owning `modesettingEntPtr`.
+- `ms_drm_queue_is_empty()` is now entity-scoped, and
+  `ms_drain_drm_events()` no longer waits for unrelated DRM entities/GPUs.
+- The DRM event context is stored in the entity record and shared by its
+  screens.
+- The notifier callback receives the entity record, not the Screen that
+  happened to register it first. It therefore does not dereference a Screen
+  that may have closed while another screen keeps the notifier registered.
+- When the last screen removes the notifier, the registration-generation
+  marker is cleared so a screen re-added during the same server generation
+  registers it again.
+
+The global sequence allocator remains process-global and is not reset.
+Queue entries still retain `xf86CrtcPtr` and the MSC wrap/scheduling state
+still lives in `drmmode_crtc_private_rec`. Late events can therefore still
+reach detached CRTC state; this commit does not claim to solve stable CRTC
+identity, physical scanout retirement, or full event-epoch ownership.
+
+Verification:
+- Source diff reviewed after commit.
+- GitHub combined status returned no status records; no passing CI is claimed.
+- No local build or runtime test was performed.
+- Branch is 4 commits ahead / 0 behind master at
+  `ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`.
+- PR #4240 remains separate and untouched.
+
+Required follow-up tests: two entities with independent pending events while
+draining one; two screens sharing one entity; first screen closes while
+another remains; final screen closes and a screen is re-added in the same
+generation; server-generation reset with aborted kernel-queued records.
