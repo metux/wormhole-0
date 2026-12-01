@@ -1180,3 +1180,34 @@ remains. Verify Xorg's shared-head close ordering before treating this as safe.
 An entity-owned event context/closure is a plausible direction, but queue
 records, physical callbacks and MSC conversion state must also become
 generation-safe. Detailed evidence is in spec §30.59. No source or ABI change.
+
+
+
+## 2026-12-01 — Server-generation lifetime correction (§30.60)
+
+The latest lifecycle audit narrows the earlier §30.59 notifier warning:
+
+- Ordinary server regeneration does not call `xf86DeleteScreen()` /
+  modesetting `FreeScreen()`; `ScrnInfoRec`, `modesettingRec`,
+  `xf86Crtc` and per-CRTC driver-private MSC state survive. The earlier
+  suggestion that the first head's retained Screen notifier closure necessarily
+  dangles on ordinary reset was too strong and is not established.
+- The per-Screen `drmEventContext` contains identical static callbacks and
+  no per-Screen private state. A process-static context plus fd-only notify
+  dispatch is a simpler candidate than moving the context into entity-private
+  storage.
+- The global queue's source comment explicitly describes retaining entries
+  across server regeneration, but `ms_vblank_screen_init()` currently
+  reinitializes the static queue on every ScreenInit. A retention design must
+  initialize the list once and preserve it across all ScreenInit calls.
+- CRTC objects and their `driver_private` MSC wrap state survive ordinary
+  regeneration, so stable CRTC-ID keyed state is not yet required just for
+  that boundary. The primary obstacle remains separating physical accepted
+  pageflip retirement from the Screen/Present-bound `ms_flipdata` payload.
+- `xf86DeleteScreen()` appears in the examined in-tree pre-server config
+  matching path; no runtime deletion path after event registration was found.
+  Confirm all call sites before treating this as definitive.
+
+Detailed evidence and revised candidate split are in spec §30.60. No source
+or ABI change. Next work should model physical multi-CRTC aggregation,
+partial-submit failure and terminal fd teardown separately.
