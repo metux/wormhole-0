@@ -2981,9 +2981,10 @@ their physical-presentation semantics are explicitly defined.
    with the existing page-flip/TearFree machinery. No such mechanism was
    established by this audit.
 
-The conservative recommendation is option 1 for the first metadata-bearing
-Present implementation unless the owner explicitly prefers the additional
-complexity of option 2 or 3. This is a recommendation, not an owner decision.
+**Owner decision (2026-12-01): option 1 is selected for v1.** Metadata-bearing
+Present is restricted to exactly one active CRTC. See §30.50 and
+`decisions/2026-12-01--hdr-single-crtc-present-v1.md`. This is a v1
+eligibility boundary; it does not authorize implementation by itself.
 
 ### Required tests once a policy is selected
 
@@ -3001,3 +3002,64 @@ complexity of option 2 or 3. This is a recommendation, not an owner decision.
 
 No Xserver source, Present wire ABI, DRM atomic behavior, or HDR protocol ABI
 was changed by this audit.
+
+
+## 30.50 — Owner decision: single-active-CRTC metadata Present v1 (2026-12-01)
+
+The owner selected the single-active-CRTC policy from §30.49 for the first
+metadata-bearing Present implementation.
+
+### Normative v1 boundary
+
+- A metadata-bearing Present is eligible only when the target output
+  configuration has **exactly one active CRTC**.
+- Reject/skip the request before submitting any CRTC flip when more than one
+  CRTC is active. Do not begin a multi-CRTC fan-out and do not attempt to
+  recover partial submission.
+- Revalidate the active-CRTC condition at commit time so a topology change
+  between initial request validation and KMS submission cannot open a
+  multi-CRTC path.
+- The restriction is on active CRTCs, not connector count. Multiple cloned
+  connectors sharing the one active CRTC may be eligible, provided the common
+  atomic commit can apply the same framebuffer and metadata consistently to
+  all of them.
+- Extended-desktop configurations with independently active CRTCs are not
+  supported for metadata-bearing Present in v1.
+
+### Other fail-closed v1 requirements retained
+
+1. Metadata-bearing Present must use the existing eligible direct-flip path.
+   Copy-only and TearFree fake-flip paths are not supported for metadata-bearing
+   Present in v1; skip them before any pixel copy or fake-flip registration.
+2. Metadata-bearing direct flips require atomic KMS. Reject them when only the
+   legacy non-atomic `drmModePageFlip()` path is available.
+3. If direct-flip validation, DDX submission or the single-CRTC atomic commit
+   fails, do not fall through to an untagged copy. Release the metadata and
+   complete through Present's existing Skip/Idle lifecycle, without making
+   the rejected metadata effective.
+4. Preserve ordinary non-metadata Present, copy and TearFree behavior.
+
+The single-CRTC restriction removes the partial multi-CRTC submission case
+identified in §30.49 from v1. It does not solve TearFree metadata association,
+which remains deferred, and does not change the separate requirement that
+framebuffer/plane state and HDR metadata be committed atomically.
+
+### Required focused tests
+
+- One active CRTC: metadata-bearing direct atomic flip succeeds with matching
+  framebuffer and connector metadata.
+- More than one active CRTC: skip before any CRTC submission, including cases
+  where the reference CRTC is first or last in configuration order.
+- Multiple cloned connectors on one CRTC: allowed only when one atomic commit
+  applies the common metadata consistently.
+- Topology changes between validation and submission: commit-time recheck
+  rejects a now-multi-CRTC configuration.
+- Direct-flip ineligibility, DDX rejection, atomic commit failure and
+  non-atomic KMS: Skip/Idle/release behavior, no copy fallback and no metadata
+  becoming effective.
+- TearFree/copy-only requests: skip before copy or fake-flip registration.
+- Ordinary non-metadata Present copy/TearFree behavior remains unchanged.
+
+The durable decision is recorded in
+`decisions/2026-12-01--hdr-single-crtc-present-v1.md`. This policy decision
+does not approve a wire ABI, driver-facing ABI change or implementation patch.
