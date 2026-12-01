@@ -4832,3 +4832,99 @@ implement the required per-CRTC sequencing cannot use this inference.
   poll the out-fence FD without adding an unnecessary minimum libdrm version.
 
 No implementation authorization or Xserver source change.
+
+
+
+## 30.70 — Actual modesetting FD ownership and event-stream observability (source audit, 2026-12-01)
+
+Sources inspected at X11Libre/xserver master
+`ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`:
+`hw/xfree86/drivers/video/modesetting/driver.c`,
+`vblank.c`, and `hw/xfree86/common/xf86platformBus.c`.
+
+### Four FD acquisition/lifetime cases
+
+1. **Ordinary path open (`open()` / `seatd_libseat_open_graphics()`):**
+   `ms_try_open()` obtains a descriptor owned by modesetting. It is shared
+   across heads through `modesettingEntRec.fd` and `fd_ref`; the final
+   `FreeScreen()` closes it via `ms_close_hw()`. This is a candidate
+   DDX-owned event stream. The close proves final DRM `struct file` release
+   only if no duplicate/other reference to that same open file was exported
+   or retained elsewhere. The code review must trace any such duplication
+   before using final close as a terminal epoch signal.
+
+2. **PCI path (`drmOpen()`):**
+   modesetting obtains and owns the libdrm descriptor; final `FreeScreen()`
+   calls `drmClose()`. Same caveat: closing this descriptor is final only
+   if no other reference to its open file remains.
+
+3. **Global `xf86DRMMasterFd` path:**
+   `get_passed_fd()` calls `dup(xf86DRMMasterFd)` and sets
+   `ms->fd_passed = TRUE`. The DDX owns its duplicate descriptor, but
+   `dup()` shares the same open file description / DRM `struct file` with
+   the external owner. `FreeScreen()` can close the DDX descriptor in the
+   ordinary non-server-FD path; that does not terminate the DRM event stream
+   while the original or another duplicate remains open. This is not an
+   exclusive DDX-owned event epoch.
+
+4. **Platform `XF86_PDEV_SERVER_FD` path:**
+   `ms_get_drm_master_fd()` directly assigns
+   `xf86_platform_device_odev_attributes(...)->fd`; it does not duplicate
+   it. modesetting advertises `SUPPORTS_SERVER_FDS`, so the platform bus
+   retains ownership. `LeaveVT()` returns without dropping master.
+   `FreeScreen()` deliberately does not close this descriptor, then clears
+   `ms_ent->fd`. There is no DDX callback here that reports when the platform
+   owner finally closes the descriptor. Entity `fd_ref == 0` is not a
+   terminal event-stream signal.
+
+### What can and cannot be observed
+
+- An integer descriptor close is observable by the code performing it; final
+  release of the underlying DRM `struct file` is not generally observable
+  when other descriptors/references may exist.
+- `dup()` does not create an independent DRM file/event queue. Events queued
+  through one descriptor for that open file are associated with the same
+  DRM file state when read through another duplicate.
+- The platform-borrowed descriptor has no owner-close callback in the
+  inspected modesetting/platform-bus path. Do not infer its end from
+  `FreeScreen()`, `fd_ref`, `LeaveVT()`, or screen-generation reset.
+- Therefore, define an event epoch using an explicit FD ownership contract:
+  exclusive DDX-owned open file with no exported duplicates; or shared/
+  borrowed owner-managed event stream whose lifetime is external and may be
+  process/device lifetime. Do not claim kernel final release merely because
+  the DDX dropped its descriptor.
+- A future platform integration may add an explicit owner notification or
+  reference API, but that is a separate cross-layer contract, not something
+  modesetting can infer today.
+
+### Implications for queue architecture
+
+- The existing `ms_drm_queue` is process-global, but
+  `ms_vblank_screen_init()` unconditionally reinitializes it on each
+  ScreenInit. `ms_vblank_close_screen()` aborts records for a ScrnInfo;
+  kernel-queued records remain as aborted entries. On a normal generation
+  reset the DRM FD and `ScrnInfoRec` survive, so reinitializing the list
+  loses those event matches while the kernel event recipient remains alive.
+- The event sequence counter `ms_drm_seq` is process-global and should not
+  be reset when a Screen generation changes. Queue initialization must be
+  once-per-process (or once-per-explicit queue owner), not once per Screen.
+- A queue entry currently stores `ScrnInfoPtr` and `xf86CrtcPtr`. The
+  latter is used for per-CRTC MSC conversion/order state in
+  `ms_drm_sequence_handler()`. If a borrowed/shared stream outlives actual
+  Screen deletion, retaining this pointer is unsafe even though ordinary
+  server regeneration preserves the underlying ScrnInfo/CRTC objects.
+- Thus the minimal robust model is not just a global list with an init-once
+  guard. It needs a stable event-stream owner and stable per-CRTC ordering
+  state keyed by DRM CRTC ID, with generation-bound logical callbacks
+  detached/cancelled before Screen/ScrnInfo destruction. The physical
+  transition record remains independently entity/device-owned.
+- On a verified exclusive DDX-owned stream close, its remaining event
+  placeholders can be retired because no event can be delivered through
+  that file. On shared/borrowed streams, do not retire placeholders or
+  physical ownership until the external owner supplies a terminal-lifetime
+  contract; absent that, use process/device-lifetime storage.
+
+### No implementation yet
+
+This is an audit/design refinement only. No Xserver source, Present wire ABI,
+driver-facing ABI or HDR extension ABI was changed.
