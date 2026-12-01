@@ -5887,3 +5887,87 @@ record, or completion-driven retirement is implemented yet.
 
 No local build/test was run; GitHub combined status and workflow queries
 returned no records for commit 039981b. PR #4240 remains untouched.
+
+
+## 30.86 — Entity-owned pending submissions and retired-FB registry implemented (2026-12-01)
+
+Implementation is now present on X11Libre/xserver:
+feature/hdr-color-management, through commit
+fdc8ded74b5d5573b90c3cf84af436a0ea7af78d.
+
+### Pending physical submission records
+
+Each pageflip now allocates its physical record before issuing the KMS ioctl.
+The entity-owned record carries the stable sequence, CRTC ID, previous FB ID,
+target FB ID, event epoch and whether the previous FB is being retired.
+The target FB is considered pending from preparation through event completion,
+including queue-retry windows before the ioctl has succeeded.
+
+All KMS pageflip paths found in the modesetting driver are covered:
+- normal Present/DRI and TearFree pageflips through do_queue_flip_on_crtc();
+- the direct PRIME shared-pixmap drmModePageFlip() path.
+
+A submission is marked kernel-queued/accepted only after the KMS ioctl
+succeeds. The DRM event path removes the physical record and runs retirement
+before it checks/retire the logical queue entry's event epoch. Thus a late
+event after Screen close can complete physical retirement without dereferencing
+the old logical callback payload or CRTC pointer. Kernel-accepted queue
+entries are retained across server-generation queue initialization so their
+sequence remains discoverable.
+
+Normal pageflips transfer the previous FB to the retired registry as soon as
+KMS accepts a replacement. TearFree and shared-pixmap flips do not retire
+their previous buffer on each flip because those buffers are reused; their
+teardown paths transfer the FBs instead.
+
+### Entity-owned retired-FB registry
+
+The entity owns retired FB IDs, not GBM BO pointers. The DRM framebuffer
+object holds references to its backing GEM objects; retaining the FB ID keeps
+that kernel framebuffer object alive while userspace releases its GBM handle.
+The sweep queries all DRM CRTCs and all enumerated planes. It removes an FB
+only if:
+- no CRTC reports it as the current buffer;
+- no enumerated plane reports it as the current FB; and
+- no prepared or accepted pageflip targets it.
+
+Failure to enumerate resources or query any CRTC/plane retains the FB for a
+later sweep. This is intentionally conservative. The registry is wired into
+front-buffer teardown, TearFree/rotation shadow teardown, CPU/GPU PRIME
+scanout-target replacement, resize, unsubmitted pageflip rollback, physical
+pageflip completion, modeset/disable completion, and Screen reattachment.
+
+Linux DRM source documents that framebuffer lifetime is reference-counted and
+that framebuffer objects retain backing GEM object references; see
+https://github.com/torvalds/linux/blob/master/drivers/gpu/drm/drm_framebuffer.c
+and https://github.com/torvalds/linux/blob/master/include/drm/drm_framebuffer.h.
+
+### Pageflip logical accounting
+
+ms_flipdata now separates object references from logical completion state:
+reference count, pending CRTC callbacks, submission_done, any_submitted,
+aborted, reference-event receipt and callback_done. Event/abort notification
+is deferred until the submission loop has finished and all CRTC callbacks
+have resolved. This handles events delivered during the submission loop and
+partial multi-CRTC success without using a reference count as a completion
+predicate. It also removes the former double-destroy path for new_front_bo.
+
+### Remaining work and validation limits
+
+- No local build or runtime test has been run; GitHub combined status and
+  workflow queries returned no records for the latest branch commit.
+- Add regression coverage for events arriving during submission, all-events-
+  before-submission-return, partial multi-CRTC success, abort then late event,
+  server-generation reset, pending target FB protection, plane-query failure,
+  modeset/disable retirement, and TearFree/rotation teardown.
+- If plane-resource enumeration is unavailable or any query fails, FBs remain
+  quarantined; legacy fallback behavior should be tested on real hardware.
+- Lost event streams currently leave their accepted physical records
+  quarantined. Reattachment can sweep current plane state, but it does not yet
+  reconcile an unresolved submission merely because its target is visible.
+- Cursor GEM handles do not use this FB-ID path and remain a separate audit.
+- HDR metadata property-blob lifetime is not yet integrated with the physical
+  submission/retirement state.
+
+PR #4240 remains untouched. New work continues on
+feature/hdr-color-management.

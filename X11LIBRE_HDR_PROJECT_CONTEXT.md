@@ -1774,3 +1774,36 @@ Next: connect accepted sequence identity to stable entity-owned physical
 submission state before old-epoch dispatch retires the logical queue entry.
 No local build/test; no CI records. Branch HEAD is 039981b... (9 ahead /
 0 behind master); PR #4240 untouched.
+
+
+### 2026-12-01 — Pending physical submissions and retired-FB registry (§30.86)
+
+X11Libre/xserver branch feature/hdr-color-management now contains the
+entity-owned pending pageflip records, plane-aware retired-FB registry, and
+independent pageflip accounting through
+fdc8ded74b5d5573b90c3cf84af436a0ea7af78d.
+
+Pending records are allocated before KMS submission and carry stable sequence,
+CRTC, old/new FB and epoch identity. Normal Present/DRI and TearFree pageflips
+share the common tracked submission helper; the direct PRIME shared-pixmap
+drmModePageFlip path is tracked separately. The target FB remains pinned from
+preparation (including retries) until the DRM event. The event consumes
+physical state before logical old-epoch queue cleanup.
+
+The entity-owned retired-FB list holds FB IDs only. A sweep checks CRTC buffer
+IDs, all enumerated plane FB IDs and pending pageflip targets. Query failures
+retain the FB. Front-buffer, TearFree/rotation, CPU/GPU PRIME scanout-target,
+resize and failed-unsubmitted-pageflip paths now transfer FB ownership to the
+registry. Synchronous modeset/disable, physical events and Screen reattach
+trigger sweeps.
+
+Pageflip lifetime now separates object refs from pending CRTC callback count
+and submission completion/abort state. This removes the old flip-count
+completion race and the double-destroy path for the imported GBM BO. Cursor
+handle retirement and HDR metadata blob lifetime remain outstanding.
+
+No local build/runtime test has been run. GitHub combined status and workflow
+queries returned no records for the latest branch commit. Current branch HEAD
+is fdc8ded74b5d5573b90c3cf84af436a0ea7af78d, 17 ahead / 0 behind master.
+PR #4240 remains untouched. Next: add regression coverage, audit cursor and
+HDR metadata lifetimes, and test the conservative plane-query fallback.
