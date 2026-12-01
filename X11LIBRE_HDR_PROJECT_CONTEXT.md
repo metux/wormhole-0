@@ -1073,3 +1073,39 @@ Still owner-review questions: zero/unspecified semantics, range and cross-field
 validation, EOTF match with committed output configuration, configuration
 generation token, and whether Type 1 is the only v1 descriptor. No metadata
 field schema or wire encoding has been approved.
+
+
+## 2026-12-01 — Pageflip retirement follow-up (§30.55)
+
+Further source inspection of Xserver master `ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`
+found that the accepted-pageflip issue is more direct than the earlier queue
+summary suggested:
+
+- `queue_flip_on_crtc()` never marks a successful pageflip queue entry
+  `kernel_queued`. On Screen close, `ms_drm_abort_one()` therefore removes
+  the queue entry and invokes `ms_pageflip_abort()`, even if KMS accepted the
+  nonblocking commit. The later DRM event has no matching queue record.
+- Simply setting `kernel_queued` is insufficient: the abort callback still
+  tears down the per-CRTC payload, while the retained queue entry is later
+  discarded without a physical-retirement callback.
+- `ms_vblank_screen_init()` reinitializes the static queue on every server
+  generation, detaching any retained accepted entries.
+- `modesettingEnt` owns the shared DRM fd/refcount across heads; `FreeScreen()`
+  closes the fd only after the final reference. `CloseScreen()` first aborts
+  the queue and calls `drmmode_free_bos()`, so screen-generation and DRM-fd
+  lifetimes differ. The entity is a plausible physical-retirement owner, but
+  it currently has no queue/scanout state, and its CRTC identity/lifetime
+  handling remains to be verified.
+- The current event handler and queue ordering still dereference
+  `xf86CrtcPtr` and per-screen modesetting state. A generation-independent
+  queue must preserve per-CRTC ordering without retaining stale Screen/CRTC
+  pointers.
+
+A non-normative candidate model is now recorded in
+`X11LIBRE_HDR_COLOR_MANAGEMENT_SPEC.md` §30.55 (Wormhole master commit
+`eb4ddd3467eec6a513177230ca7f8f3343a05097`): separate logical Present
+cancellation, accepted physical KMS submission retirement, and current-scanout
+ownership; preserve accepted submissions across generations; confirm disable/
+replacement before release; quarantine possibly active resources until DRM-fd
+teardown on unrecoverable event loss. This is design work only. No Xserver
+source, Present ABI, driver ABI or HDR extension ABI was changed.
