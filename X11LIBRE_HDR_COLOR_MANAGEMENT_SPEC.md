@@ -5368,3 +5368,40 @@ accounting is not the same bug as the passed-FD path.
 
 This section supersedes only the borrowed-FD registration claim in §30.75;
 the event-stream lifetime conclusions remain unchanged.
+
+
+
+## 30.77 — Passed master FD is process-owned; duplicate can be per-entity-refcounted (2026-12-01)
+
+A source search of all `xf86DRMMasterFd` references refines §30.75:
+the descriptor is initialized to `-1` in `xf86Globals.c`, populated by
+the Linux `-masterfd` command-line option in `lnx_init.c`, and otherwise
+not modified in the inspected Xserver source. It is an inherited
+server-process descriptor, not a transient Screen descriptor.
+
+Consequences:
+
+- `dup(xf86DRMMasterFd)` shares the same underlying DRM `struct file` and
+  event queue as the inherited original.
+- Closing the modesetting duplicate at final entity Screen ref does **not**
+  end the event stream while the inherited `xf86DRMMasterFd` remains open.
+- A later Screen attachment can duplicate the same process-owned original
+  again and continue reading events queued on that same DRM file, provided
+  the inherited descriptor remains valid.
+- Therefore retaining the modesetting duplicate for process lifetime is not
+  required to preserve the stream and may unnecessarily extend the duplicate
+  descriptor lifetime. The better model is to register one duplicate in
+  `modesettingEntRec`, share it among Screens, and close that duplicate at
+  final Screen ref using plain `close()`; never close the inherited original.
+- The event epoch must nevertheless remain associated with the same
+  underlying stream across this close/re-dup cycle. Screen refcount reaching
+  zero and notifier removal are not epoch termination for `-masterfd`.
+
+The `-masterfd` original's owner is the X server process itself; no external
+in-process owner-close callback was found. If a future code path can replace
+or close `xf86DRMMasterFd`, it must explicitly invalidate/rebind the
+modesetting event-stream state.
+
+This supersedes only the suggestion in §30.75 to retain the duplicate for
+process lifetime. The explicit passed-FD ownership kind and entity refcount
+fix remain required.
