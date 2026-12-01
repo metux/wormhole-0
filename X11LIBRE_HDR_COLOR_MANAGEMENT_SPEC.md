@@ -3576,6 +3576,23 @@ Against `X11Libre/xserver:master` at
   Any kernel-accepted queue entries left over from the previous generation
   are consequently detached from the static list. Merely marking pageflips
   `kernel_queued` does not solve generation rollover.
+- `modesettingEnt` already owns the shared DRM fd and its `fd_ref` across
+  multiple heads; `FreeScreen()` closes that fd only when the final reference
+  is dropped. Its current fields are limited to fd/refcount, wakeup registration
+  and assigned-CRTC bookkeeping; it does not yet own DRM queue or scanout
+  retirement state. This makes the entity a plausible lifetime anchor, but its
+  allocation/free path and interactions with Zaphod/shared-entity screens
+  still need to be traced before relying on it.
+- `CloseScreen()` calls `ms_vblank_close_screen()` and then
+  `drmmode_free_bos()`; the latter removes the current userspace FB ID and
+  releases GBM BO references, while the DRM fd remains owned by the entity
+  until `FreeScreen()`. Thus the Screen-close lifetime and DRM-fd lifetime
+  are observably different.
+- `ms_drm_socket_handler()` is registered with a `ScreenPtr` closure and
+  resolves the per-screen modesetting state to dispatch DRM events. The next
+  generation re-registers the fd handler. Any entity-owned retirement design
+  must explicitly bridge this callback context without dereferencing a dead
+  Screen generation.
 - `ms_drm_sequence_handler()` uses the queued entry's `xf86CrtcPtr` to
   convert the event MSC and to preserve per-CRTC event ordering; it later
   accesses that CRTC's private state to update `next_msc`. A queue entry that
