@@ -3543,3 +3543,152 @@ out of v1.
 
 No wire ABI, metadata encoding, Xserver source or KMS behavior is changed by
 this proposal.
+
+
+## 30.55 — Pageflip queue-generation ownership and physical retirement model (source audit, 2026-12-01)
+
+This follow-up checks the concrete queue implementation against §§30.51–30.53.
+It is an audit and candidate design for owner review, not implementation
+authorization.
+
+### Additional verified failure details
+
+Against `X11Libre/xserver:master` at
+`ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`:
+
+- `queue_flip_on_crtc()` allocates an `ms_drm_queue` entry and submits the
+  pageflip through `drmmode_crtc_flip()`. On success it returns
+  `QUEUE_FLIP_SUCCESS`, but unlike `ms_queue_vblank_internal()`, the pageflip
+  path never marks the queue entry `kernel_queued`.
+- Therefore `ms_drm_abort_one()` currently treats even a KMS-accepted pageflip
+  as a userspace-only entry: it removes/frees the queue record and invokes
+  `ms_pageflip_abort()`. The later kernel event then has no matching sequence
+  record. This is stronger than merely losing the normal completion callback.
+- Marking the entry `kernel_queued` is necessary but insufficient. The
+  existing abort path still invokes `ms_pageflip_abort()` immediately, which
+  drops/frees the per-CRTC pageflip payload and can invoke the logical
+  extension abort callback. The queue record is retained with `aborted` set,
+  and the event handler later frees that record without invoking the normal
+  handler. A separate physical-retirement action and payload lifetime are
+  therefore required.
+- `ms_vblank_screen_init()` unconditionally calls
+  `xorg_list_init(&ms_drm_queue)` on every ScreenInit/server generation.
+  Any kernel-accepted queue entries left over from the previous generation
+  are consequently detached from the static list. Merely marking pageflips
+  `kernel_queued` does not solve generation rollover.
+- `ms_drm_sequence_handler()` uses the queued entry's `xf86CrtcPtr` to
+  convert the event MSC and to preserve per-CRTC event ordering; it later
+  accesses that CRTC's private state to update `next_msc`. A queue entry that
+  survives a generation must not blindly retain pointers into screen-generation
+  objects unless their lifetime is explicitly guaranteed.
+- The ordinary completion path removes `flipdata->old_fb_id` after the final
+  per-CRTC event. The abort path does not run that retirement. The current
+  screen-close path also calls `drmmode_free_bos()`, which removes the current
+  userspace FB ID and drops GBM BO references. Kernel atomic state may retain
+  its own FB/blob references, but this does not replace Xserver's obligation to
+  retain the Present/client pixmap ownership until scanout is no longer using
+  it.
+- `ms_drain_drm_events()` waits while the global queue is nonempty and blocks
+  indefinitely; it is not a bounded, per-screen retirement protocol. It must
+  not be introduced as an unconditional close-screen fix.
+
+### Required ownership split
+
+The implementation must distinguish three independently-lived records:
+
+1. **Logical Present record:** owns the client-facing completion/Idle lifecycle
+   and may be cancelled when the client, Window or Screen generation goes away.
+2. **Accepted KMS submission record:** owns the DRM event identity, per-CRTC
+   accepted-commit state and the references needed to reconcile the physical
+   result. It must survive logical cancellation and Screen generation changes.
+3. **Current scanout record:** owns the server-side buffer/pixmap lifetime and
+   effective static metadata after the commit's DRM event has arrived. It
+   remains current until a later confirmed replacement/disable transition.
+
+The DRM pageflip event retires the *submission* record and confirms that its
+new frame became current. It does not retire that new frame's current-scanout
+record. At that event, the previous current-scanout record can be retired.
+The next successful replacement/disable event retires the frame that was
+previously current.
+
+### Candidate entity-lifetime state model
+
+A viable direction is an entity/device-lifetime owner for accepted physical
+submissions and current-scanout state, separate from the Screen-generation
+Present state. This is a candidate, not a selected implementation.
+
+- Before the KMS ioctl succeeds, the request remains a cancellable
+  userspace-pending submission. Failure here can synchronously reject and
+  follow Present Skip without any physical-retirement record.
+- Immediately after successful KMS acceptance, mark the queue entry accepted
+  and transfer the physical references to the entity-lifetime owner. The
+  operation must be ordered so no event can be dispatched between kernel
+  acceptance and recording acceptance in the single-threaded server event
+  loop.
+- Screen/client cancellation marks only the logical Present side cancelled.
+  It must not free the accepted physical record, pixmap/BO ownership, or
+  metadata needed to reconcile the commit.
+- When the DRM event arrives, the physical owner consumes it exactly once,
+  updates the per-CRTC current-scanout record, retires the prior scanout
+  record, and drops the submission-only references. It calls back into
+  Present only if the matching logical record is still live.
+- The event dispatcher and ordering logic must no longer depend on stale
+  `ScreenPtr`, `ScrnInfoPtr` or `xf86CrtcPtr` values after generation
+  teardown. Preserve the required per-CRTC MSC ordering using state whose
+  lifetime is at least that of the DRM fd/entity, or define a narrowly scoped
+  pageflip retirement path that does not dereference generation-owned objects.
+  Do not weaken ordering for ordinary vblank/Present events.
+- On Screen close, stop new metadata-bearing submissions and request a
+  confirmed replacement/disable of any HDR scanout before releasing its
+  server-side current-scanout references. The disable/replacement must itself
+  be tracked as a physical commit.
+- If the DRM event is lost or the device enters an unrecoverable error state,
+  do not guess completion or wait forever. Quarantine the possibly active
+  buffer/metadata references, mark metadata-bearing Present unavailable for
+  that entity, and release the quarantine only when DRM-fd teardown or another
+  independently proven kernel transition makes scanout impossible. The exact
+  fd/entity teardown hook and bounded quarantine policy still need source
+  verification.
+
+### Questions that remain before implementation
+
+- What is the actual lifetime of `modesettingEnt`, its DRM fd, and CRTC identity
+  objects across server generations and Zaphod/shared-entity screens? The
+  entity owner must not be assumed stable without tracing its allocation,
+  refcount and close paths.
+- Can the existing queue be split so ordinary vblank entries retain their
+  current MSC ordering contract while accepted pageflip records move to a
+  device/entity-owned retirement list?
+- Should a pageflip queue entry have distinct logical-abort and physical-retire
+  callbacks, or should the physical record own a nullable logical completion
+  token? In either design, callback ordering and exactly-once behavior must be
+  explicit.
+- How are multiple accepted commits to the same CRTC serialized, and how is
+  the previous current-scanout record selected if a later commit is accepted
+  before an earlier event is dispatched?
+- Which operation proves that a CRTC is disabled during teardown, and how is
+  its completion tracked if the DRM event is missing?
+- What bounded limit prevents an entity with lost events from accumulating
+  unbounded quarantined metadata-bearing submissions?
+
+### Required regressions before enabling metadata Present
+
+- Accepted pageflip followed by Screen close before its event: the logical
+  callback is cancelled once, the physical event record survives, and no
+  pixmap/metadata reference is released early.
+- ScreenInit of a new server generation does not detach old accepted
+  submissions; their events are still consumed exactly once.
+- Accepted flip A followed by accepted flip B on one CRTC: A becomes current
+  on A's event and is retired only when B's event confirms replacement.
+- Accepted flip whose logical Present record was destroyed: the physical
+  event still updates current scanout and retires the prior frame without
+  calling into the dead Present/Screen state.
+- Screen close issues a tracked disable/replacement; resources are released
+  only after its confirmed completion.
+- Missing event/device error: no indefinite server wait, no early release, and
+  metadata Present is disabled until a safe fd/entity teardown.
+- Ordinary vblank, DRI2, non-metadata Present, copy and TearFree behavior
+  remains unchanged.
+
+No Xserver source, Present wire ABI, driver-facing ABI or HDR extension ABI
+was changed by this audit.
