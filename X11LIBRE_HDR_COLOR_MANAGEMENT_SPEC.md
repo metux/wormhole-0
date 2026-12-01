@@ -4083,3 +4083,111 @@ For the ordinary server-generation case, prefer the least invasive model:
 
 No Xserver source, Present wire ABI, driver-facing ABI or HDR extension ABI
 was changed by this audit.
+
+
+
+## 30.61 — Partial multi-CRTC flip submission and per-CRTC scanout ownership (source audit, 2026-12-01)
+
+This audit follows the pageflip submission loop through
+`drmmode_crtc_flip()`. It exposes an additional lifetime case that must be
+handled before implementing the physical/logical payload split.
+
+### Submission is per CRTC and can partially succeed
+
+Against `X11Libre/xserver:master` at
+`ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`:
+
+- `ms_do_pageflip()` imports one new FB and then loops over enabled CRTCs,
+  calling `queue_flip_on_crtc()` separately for each.
+- `drmmode_crtc_flip()` submits an independent nonblocking
+  `drmModeAtomicCommit()` in atomic mode, or an independent
+  `drmModePageFlip()` in legacy mode. There is no single all-CRTC atomic
+  transaction covering the loop.
+- If a later CRTC submission fails after earlier CRTCs accepted the new FB,
+  `do_queue_flip_on_crtc()` aborts only the failed CRTC's unaccepted queue
+  entry. `ms_do_pageflip()` then follows `error_undo`; when accepted entries
+  remain, it drops its local reference and returns while those accepted events
+  are still pending.
+- The accepted events eventually decrement the shared `flip_count`. The last
+  completion calls the logical handler and removes the single
+  `flipdata->old_fb_id`.
+- Thus the current aggregate completion count describes only submitted
+  per-CRTC events. It does not prove that every CRTC which was scanning the old
+  FB has switched away from it. A CRTC whose submission failed may still be
+  scanning the old FB when the last accepted CRTC event arrives.
+- RMFB then attempts to remove the old FB from any remaining active plane
+  usage, but as documented in §30.57 its return value is not a reliable
+  userspace confirmation that this removal succeeded.
+
+### One old_fb_id is not enough after a partial submission
+
+A shared `drmmode->fb_id` is used as the target for each CRTC, and
+`flipdata->old_fb_id` records the previously shared FB. Once one CRTC has
+advanced and another has not, the actual current scanout diverges by CRTC.
+A later flip's global `old_fb_id` is then not necessarily the actual previous
+FB on every CRTC.
+
+A physical retirement model must therefore represent scanout per CRTC, not
+just count all events belonging to one logical flip:
+
+- Track the currently scanned FB (or a conservative set of possible FBs) for
+  each CRTC.
+- On successful submission, record a pending transition for that CRTC.
+- On its matching DRM event, commit that CRTC's current-FB transition and
+  remove the CRTC from the prior FB's possible-scanout set.
+- On submission failure, leave that CRTC's current scanout unchanged.
+- Retire an FB only when no CRTC can still be scanning it, or when an explicit
+  confirmed disable/teardown supersedes the reference.
+- If the initial current FB cannot be established reliably, represent it as
+  unknown/conservative rather than assuming that a global `fb_id` proves
+  every CRTC has the same scanout state.
+
+### Multi-CRTC physical/logical record split
+
+A viable candidate is:
+
+- A flip transaction object owns the new FB ID, the set of participating
+  CRTC transitions, and the logical Present/DRI completion object.
+- Each per-CRTC queue entry owns a physical transition record:
+  stable-for-generation CRTC identity, prior/current FB association,
+  target FB ID, accepted flag and completion state.
+- The queue entry becomes physically accepted only after
+  `drmmode_crtc_flip()` returns success. The Xserver event loop is
+  single-threaded here; no DRM event callback is dispatched between ioctl
+  success and setting the queue record accepted. The retry path may dispatch
+  older events before the current ioctl succeeds, so acceptance must be
+  recorded only after the successful return.
+- ScreenClose cancels the transaction's logical callback once. It must not
+  free accepted physical transition records.
+- Event consumption always completes the physical transition and updates the
+  per-CRTC current-FB map. It invokes the logical transaction callback only
+  while that callback remains live.
+- If an event never arrives, retain the transition and all possibly active FB
+  ownership in quarantine; do not synthesize completion from timeout or RMFB.
+
+The old FB may be retired once every CRTC that could still use it has either
+completed a later transition away from it or undergone a separately confirmed
+disable. This condition is stronger than “all events for the flip that
+originally introduced the new FB have arrived.”
+
+### Tests required before implementation is considered safe
+
+Add regression coverage for at least:
+
+1. All CRTCs accept and complete one flip: old FB retires only after the last
+   per-CRTC event.
+2. First CRTC accepts, second CRTC rejects: first CRTC advances, second
+   remains on old FB; old FB is not retired.
+3. A later flip succeeds on the previously failing CRTC: old FB retires only
+   after that CRTC's completion.
+4. Multiple flips overlap on different CRTCs and events arrive in different
+   cross-CRTC orders; per-CRTC ordering and FB references remain correct.
+5. ScreenClose occurs after partial acceptance; logical callback is cancelled
+   once, while physical records survive and retire independently.
+6. Missing event/device loss: no logical reuse or physical FB release is
+   fabricated; resources remain quarantined until verified teardown.
+7. Repeated server generations and multiple Screens: queue initialization
+   occurs once and retained records remain reachable.
+
+No Xserver source, Present wire ABI, driver-facing ABI or HDR extension ABI
+was changed by this audit.
