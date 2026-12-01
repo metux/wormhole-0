@@ -4484,3 +4484,97 @@ retention, not a synthetic retirement.
 
 No Xserver source, Present wire ABI, driver-facing ABI or HDR extension ABI
 was changed.
+
+
+## 30.66 — Per-CRTC transition state machine and legacy partial submission (design proposal, 2026-12-01)
+
+This proposal follows §§30.61–30.65. It is an internal DDX lifetime model;
+it does not alter Present or introduce a wire ABI.
+
+### Per-CRTC state
+
+Keep state per DRM CRTC identity, not per global `drmmode->fb_id`:
+
+- `confirmed_fb`: last FB whose physical replacement/disable has a
+  confirmed completion boundary; may be unknown.
+- `possible_fb`: FBs that may still be scanned out because a transition
+  was accepted but not confirmed, or because state was inherited/observed
+  without a reliable baseline.
+- ordered pending transition records: target FB, previous possible FB set,
+  accepted stage, completion source, and physical resource ownership.
+- Do not collapse this into one global `old_fb_id`; independent per-CRTC
+  submission means partial success can leave CRTCs on different FBs.
+
+An accepted transition moves its target into the possible set but does not
+remove the prior FB. A confirmed per-CRTC completion makes the target the
+confirmed FB and removes the old FB from that CRTC's possible set. A FB can
+be retired only when no CRTC's possible set contains it and no outstanding
+record owns it.
+
+### Submission/completion split
+
+Each KMS operation must report three distinct outcomes:
+1. not submitted / rejected (no scanout state change);
+2. accepted or synchronously applied, but physical retirement not yet
+   confirmed;
+3. physical completion confirmed by the operation's documented completion
+   token.
+
+For asynchronous pageflips, queue admission and successful ioctl acceptance
+are separate from the event that completes the transition. Queue entries
+must become `kernel_queued` only after successful submission. Logical
+Present cancellation must not destroy the accepted physical record.
+
+### Legacy SETPLANE then PAGE_FLIP
+
+The existing legacy `drmmode_crtc_flip()` can successfully SETPLANE to the
+target FB before PAGE_FLIP is attempted. If PAGE_FLIP then fails, the target
+plane update has already been accepted/applied at the legacy API layer.
+Therefore the current all-or-nothing return value hides a partial submission.
+The operation must expose the SETPLANE stage separately, or be refactored so
+the physical transition is represented before the subsequent PAGE_FLIP call.
+Do not abort its physical record as if nothing happened merely because the
+later PAGE_FLIP failed.
+
+A successful SETPLANE/SETCRTC return is not promoted to a universal physical
+retirement token: legacy driver callbacks do not provide the same portable
+per-CRTC out-fence interface. Unless a driver-specific guarantee is
+established, preserve the old FB in the possible set/quarantine.
+
+### Atomic operations
+
+For an atomic transition, probe the CRTC `OUT_FENCE_PTR` property. If
+available, attach it to the same commit and retain the returned sync-file FD.
+Its signal confirms that the commit's FBs have been scanned out for that
+CRTC. The normal DRM event remains responsible for existing queue/MSC
+ordering. A signalled fence can confirm physical retirement independently,
+but must not cause the queue's MSC placeholder to be silently reordered or
+discarded.
+
+For an atomic commit without an out-fence, keep the transition unconfirmed
+unless the actual DRM driver path has a documented completion guarantee.
+A blocking ioctl return alone is not sufficient as a cross-driver contract.
+
+### Multi-CRTC transaction
+
+The logical flip transaction aggregates Present/DRI completion only. Each
+CRTC queue entry independently owns its physical transition. If CRTC A
+accepts and CRTC B rejects:
+- A remains pending until A's completion token;
+- B remains on its prior confirmed/possible FB;
+- shared old FB remains live while B may scan it;
+- aggregate logical abort/completion must not release A's physical record.
+
+Later transitions on B can eventually remove the old FB from B's possible set.
+This model also covers multiple flips with events arriving in different CRTC
+orders.
+
+### Open design boundary
+
+The remaining difficult case is a legacy driver with no explicit retirement
+token and a missing/lost pageflip event. The safe fallback is quarantine,
+not a timeout-based release. The lifetime/cleanup policy for such quarantine,
+including final DRM file close versus borrowed/server-owned FD, remains to be
+specified before implementation.
+
+No Xserver source change was made.
