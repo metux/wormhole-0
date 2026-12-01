@@ -5449,3 +5449,87 @@ Verification at time of recording:
 This is only the FD-ownership correction. The stable per-CRTC state,
 per-underlying-file event epoch, Screen-independent notifier, queue init-once
 and logical/physical transition split remain unimplemented.
+
+
+
+## 30.79 — Concrete vblank queue dependencies and multi-GPU drain audit (2026-12-01)
+
+A focused call-site audit of `feature/hdr-color-management` confirms the
+following dependencies that an implementation of §§30.73–30.78 must remove
+together. No Xserver source was changed in this audit.
+
+### Screen-local state currently reached by queue entries
+
+In `hw/xfree86/drivers/video/modesetting/driver.h`, each
+`ms_drm_queue` currently stores both `ScrnInfoPtr scrn` and
+`xf86CrtcPtr crtc`. The latter is not merely an identity token:
+
+- `ms_drm_set_seq_queued()` dereferences `q->crtc->driver_private` to
+  update `next_msc`.
+- `ms_drm_sequence_handler()` passes `q->crtc` to MSC conversion, compares
+  CRTC pointers to collect ordered completions, dereferences
+  `crtc->driver_private`, and uses the CRTC to re-arm pending vblank waits.
+- `ms_drm_queue_alloc()` derives the Screen and ScrnInfo from
+  `crtc->randr_crtc->pScreen`.
+- `q->scrn` is currently used by `ms_drm_abort_scrn()` to cancel
+  generation-bound callbacks during Screen close.
+
+The MSC wrap fields `msc_prev` and `msc_high`, and the scheduling field
+`next_msc`, are declared in `drmmode_crtc_private_rec`. A repository-wide
+code search found their operational use only in `vblank.c`, plus
+initialization of `next_msc` in `drmmode_display.c`. This makes their
+migration to stable entity-owned CRTC state localized, but the queue
+completion/re-arm path must be converted at the same time.
+
+### Queue drain is incorrectly process-global for multiple DRM FDs
+
+`ms_drm_queue_is_empty()` currently tests the entire process-global queue.
+Its only caller is `ms_drain_drm_events(screen)` in `pageflip.c`, which
+polls and dispatches only the selected Screen's DRM FD.
+
+If another GPU/entity has pending entries, draining one Screen can wait
+indefinitely for events that can only arrive through a different FD. The
+drain predicate must be scoped to the relevant event epoch/stream, and the
+dispatch path must process only events from the FD whose notifier fired.
+
+### Event sequence identity and queue API
+
+- `ms_drm_seq` is process-global and monotonically allocated, skipping zero.
+  Keep it process-global; do not reset it on ScreenInit or server generation.
+- The event callback receives only the kernel user-data sequence. The queue
+  lookup must additionally validate the event-stream epoch associated with
+  the FD being dispatched, so a late event from a closed/replaced stream
+  cannot match a new record after sequence wrap/reuse.
+- `ms_drm_abort_seq(ScrnInfoPtr scrn, uint32_t seq)` currently ignores its
+  `scrn` argument and matches only the sequence. The revised API should
+  either remove the unused argument or validate the owning epoch/Screen
+  token; do not preserve a misleading parameter.
+- `ms_drm_queue_is_empty()` should become an epoch/stream-scoped predicate
+  (or be replaced with a corresponding drain helper); it must not imply that
+  unrelated GPUs share one pollable queue.
+
+### Required cohesive conversion
+
+The implementation must therefore change these together:
+
+1. Queue entries reference stable entity-owned CRTC state and an event epoch,
+   not `xf86CrtcPtr`/`drmmode_crtc_private_rec` as long-lived identity.
+2. MSC conversion and per-CRTC ordering operate on that stable state.
+3. Re-arming is conditional on a currently attached live CRTC; late events
+   after Screen close only update/consume stable event state and never touch
+   the detached Screen.
+4. Logical callback ownership remains separately cancellable at Screen close;
+   physical transition ownership remains independent and quarantined until
+   valid retirement evidence.
+5. Poll/drain and event dispatch are scoped to the matching FD/event epoch.
+6. Screen notifier registration uses stable callback data, and the entity
+   records whether registration must be recreated after the last Screen
+   detaches in the same server generation.
+
+Regression coverage must include two independent DRM FDs with pending events
+while draining one, a late event after Screen removal, event sequence wrap
+across event epochs, and same-generation Screen remove/re-add. Existing
+hotplug, multi-Screen and regeneration cases from §30.73 remain required.
+
+This is source evidence and an implementation constraint, not a claim that
+the queue or physical-retirement redesign has been implemented.
