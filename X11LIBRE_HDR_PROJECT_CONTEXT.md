@@ -2,7 +2,7 @@
 
 **Purpose:** durable handoff for a dedicated ChatGPT session working only on HDR / color management in X11Libre. This file is the technical context; refresh live GitHub state before making implementation decisions. It is not an authorization to modify code or to revive historical branches.
 
-**Last verified context refresh:** 2026-11-26 (UTC).  
+**Last verified context refresh:** 2026-12-01 (UTC).  
 **Primary implementation repository:** `X11Libre/xserver`, target branch `master`.  
 **Related workspace notes:** `X11Libre/mpbt-workspace:mtx/agent-config/.starfleet-ai/dashboard/topics/xlibre/hdr-display-support.md`.  
 **Normative authority:** owner decisions and current Xserver source/specifications. This handoff records verified facts and proposals separately.
@@ -940,3 +940,29 @@ Select the v1 multi-CRTC policy before Present/KMS implementation:
 3. refactor to one atomic DRM request spanning the relevant CRTCs/connectors.
 
 Recommendation remains option 1 for the first implementation unless the owner explicitly prefers the complexity of option 2 or 3. This is not yet an owner decision.
+
+## 2026-12-01 — metadata-bearing Present v1 policy decision
+
+Owner approved the conservative single-active-CRTC policy for metadata-bearing
+Present v1. This is a design decision, not an implementation authorization.
+
+- Exactly one active CRTC is required. More than one active CRTC means reject
+  or Skip before any CRTC flip is submitted; no partial fan-out.
+- Multiple cloned connectors sharing that one CRTC may be eligible if one
+  atomic commit applies the same framebuffer and metadata consistently.
+  Extended-desktop layouts with multiple active CRTCs are deferred.
+- Recheck the active-CRTC count at commit time to close topology-change races.
+- Retain the other fail-closed boundaries: direct-flip only; no metadata-bearing
+  copy or TearFree fake-flip; atomic KMS required; on eligibility/submission/
+  commit failure use Present's existing Skip/Idle lifecycle and never fall
+  through to an untagged copy.
+- Ordinary non-metadata Present/copy/TearFree behavior remains unchanged.
+
+Normative record:
+- `X11LIBRE_HDR_COLOR_MANAGEMENT_SPEC.md`, §§30.49–30.50.
+- `decisions/2026-12-01--hdr-single-crtc-present-v1.md`.
+
+Next: turn this policy into a narrowly scoped Present/modesetting implementation
+plan, first tracing the precise pre-submit eligibility point and how to
+guarantee the Skip path before any copy or KMS submission. Keep implementation
+separate until its code-level acceptance criteria and tests are reviewed.
