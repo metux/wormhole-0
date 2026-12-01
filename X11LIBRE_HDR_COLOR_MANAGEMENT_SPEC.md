@@ -4692,3 +4692,79 @@ A final FD close alone is never sufficient proof of scanout retirement.
 
 No Xserver source, Present wire ABI, driver-facing ABI or HDR extension ABI
 was changed.
+
+
+
+## 30.68 — Separate DRM event-recipient epochs from physical quarantine (design refinement, 2026-12-01)
+
+Section §30.67 establishes that final release of a DRM `struct file` ends
+userspace event delivery for that file, while accepted KMS operations may
+still complete in the kernel. This suggests separating the live DRM event
+ordering queue from the longer-lived physical retirement records.
+
+### Candidate ownership split
+
+- **Event-recipient epoch:** identify each actual DRM open-file lifetime
+  (not merely the integer fd or Screen generation). Queue entries that depend
+  on DRM events belong to that epoch. It owns event sequence matching,
+  per-CRTC MSC ordering for that file, and generation-bound logical callbacks.
+- **Physical transition record:** an accepted KMS transition belongs to the
+  entity/device-lifetime physical tracker. It contains stable CRTC identity,
+  target/possible FB state, retained OUT_FENCE_PTR fd when available, and
+  client/BO ownership. It must not point at Screen, Present callbacks or
+  generation-bound objects.
+- A queue entry may reference a physical record while both are live, but
+  their destruction conditions differ. Logical cancellation or event-epoch
+  termination must not free a physical record that remains unconfirmed.
+
+### When an event epoch is known to have ended
+
+If the DDX can prove that the originating DRM `struct file` has been
+released, no further DRM events can be delivered for that epoch. It can then:
+- cancel all remaining epoch-bound logical callbacks exactly once;
+- retire/remove that epoch's event-ordering placeholders, because no later
+  event from that file can arrive to satisfy them;
+- keep every accepted physical transition in the separate tracker until its
+  own completion evidence arrives or it is quarantined.
+
+This is not a timeout-based event recovery. It is valid only on verified
+file-release evidence. Closing one descriptor is insufficient if another
+reference may keep the same open file alive. A borrowed/server-owned fd with
+no owner close notification cannot be declared a terminated epoch by
+`FreeScreen()`.
+
+### Completion and ordering details
+
+- For atomic transitions with a retained OUT_FENCE_PTR sync-file, continue
+  polling the fence after event-epoch termination. The fence can signal even
+  though the DRM event helper will free the event rather than enqueue it for
+  userspace. Physical retirement and event-order cleanup are therefore
+  independent.
+- For legacy/no-fence transitions, event-epoch termination removes the
+  possibility of receiving the completion event but supplies no replacement
+  physical token. Keep the physical record and client ownership quarantined.
+- While the epoch remains live, a fence signal may confirm physical completion
+  before its ordinary DRM event is dispatched. Do not remove/reorder the
+  live MSC placeholder solely because the fence signalled. The event path (or
+  explicit epoch termination) still owns event ordering.
+- A new DRM open-file lifetime starts a new event epoch. It must not consume
+  old-epoch event sequence values. Its per-CRTC MSC baseline and ordering
+  initialization must be explicitly defined; device/CRTC scanout state remains
+  in the physical tracker and is not reset merely because the event epoch
+  changed.
+
+### Open implementation questions
+
+1. How to observe verified final `struct file` release for DDX-owned versus
+   server-borrowed DRM descriptors without relying on an inaccurate entity
+   screen refcount.
+2. Whether the existing modesetting event queue can be minimally split into
+   epoch-bound event-order records and entity-owned physical transition
+   records, while retaining existing multi-head behavior.
+3. How a reopened epoch initializes per-CRTC MSC conversion/admission state
+   and reconciles its event sequence without confusing old and new queue IDs.
+4. How legacy quarantined resources are ultimately resolved on device removal,
+   driver unload, process exit or an explicit owner teardown callback.
+
+This is a design proposal only. No Xserver source, Present wire ABI,
+driver-facing ABI or HDR extension ABI was changed.
