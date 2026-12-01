@@ -1211,3 +1211,25 @@ The latest lifecycle audit narrows the earlier §30.59 notifier warning:
 Detailed evidence and revised candidate split are in spec §30.60. No source
 or ABI change. Next work should model physical multi-CRTC aggregation,
 partial-submit failure and terminal fd teardown separately.
+
+
+
+## 2026-12-01 — Partial multi-CRTC submission finding (§30.61)
+
+A further pageflip.c/drmmode_display.c audit found that the current flip is
+submitted independently to each enabled CRTC: atomic mode issues one
+nonblocking atomic commit per CRTC, legacy mode one pageflip ioctl per CRTC.
+A later CRTC can fail after earlier CRTCs accepted the new FB. The failed
+queue entry is aborted, while accepted entries remain; the last accepted
+event then retires the single `old_fb_id`. That does not prove every CRTC
+which was scanning the old FB has switched away. After partial success,
+different CRTCs can scan different FBs, so a later global `old_fb_id` is not
+necessarily the actual prior FB on every CRTC.
+
+Physical lifetime must therefore be tracked per CRTC: current/possible FB,
+accepted target transition, event completion, and conservative retention on
+failed submission. Retire a FB only when no CRTC can still be scanning it or
+a separately confirmed disable supersedes it. Regression cases for partial
+success, subsequent catch-up flip, cross-CRTC event ordering, ScreenClose,
+lost events and repeated generations are in spec §30.61. No source or ABI
+change.
