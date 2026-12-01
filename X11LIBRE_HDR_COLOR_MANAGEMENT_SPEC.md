@@ -5164,3 +5164,63 @@ Tests:
 
 Proposal only. No Xserver source, Present wire ABI, driver-facing ABI or HDR
 extension ABI was changed.
+
+
+
+## 30.74 — Xorg entity-private storage is a viable device-lifetime owner (source audit, 2026-12-01)
+
+A follow-up inspection of `xf86AllocateEntity()`,
+`xf86ClaimPlatformSlot()`, `xf86UnclaimPlatformSlot()`, and
+`xf86_remove_platform_device()` refines the stable-state proposal in §30.73.
+
+- `xf86AllocateEntity()` monotonically increments `xf86NumEntities`,
+  allocates a new `EntityRec`, and allocates its `entityPrivates` array.
+  The inspected code has no entity-free/reuse path.
+- `xf86UnclaimPlatformSlot()` clears the entity bus type to `BUS_NONE`;
+  it does not free the `EntityRec` or its entity-private storage.
+- `xf86_remove_platform_device()` frees the platform-device object and
+  removes it from the platform-device array, but does not free the entity.
+- A later platform reprobe calls `xf86AllocateEntity()` for a new entity
+  index. The old entity-private storage remains distinct and process-lived.
+- Modesetting `ms_setup_entity()` allocates `modesettingEntRec` only when
+  that entity-private slot is empty. This is therefore a natural process-
+  lifetime owner for per-device/per-entity event-order state and quarantine
+  records that must survive GPU Screen removal.
+
+### Refined ownership proposal
+
+Use `modesettingEntRec` as the stable owner for:
+- one shared descriptor/FD ownership record per entity;
+- a per-CRTC state list keyed by DRM CRTC ID (entity index itself provides
+  the device-instance identity; a new hotplug reprobe gets a new entity);
+- stable MSC conversion/order state;
+- accepted physical transition/quarantine records;
+- event-stream state and lifecycle flags.
+
+All Screens sharing the entity reference this owner. Queue entries refer to
+stable per-CRTC state, not Screen-owned `xf86CrtcPtr` or
+`drmmode_crtc_private_rec`. The current `ms_drm_queue` can remain a
+process-global dispatch list, with each record linked to its entity-owned
+state.
+
+### Passed-FD accounting consequence
+
+The global `xf86DRMMasterFd` path should acquire one duplicate per entity,
+store it in `modesettingEntRec.fd`, record its ownership kind, and increment
+the normal entity refcount. Further Screens reuse the same descriptor and
+must inherit `fd_passed` semantics. The final entity reference closes only
+the DDX-owned duplicate (plain `close()`, not the external original and not
+a seatd close operation). The external owner's original remains untouched.
+This fixes the §30.71 underflow/leak and ensures the notifier's FD does not
+belong to a Screen that can be removed while a sibling still uses the entity.
+
+A borrowed `XF86_PDEV_SERVER_FD` remains distinct: the entity record marks
+it borrowed and does not close it. Its event/physical state remains in the
+process-lifetime entity owner even after its last Screen detaches.
+
+This makes a per-entity owner more direct than a separate global device map.
+It does not prove final DRM `struct file` release for a duplicated passed FD
+or borrowed server FD, and does not make FD close a scanout-retirement token.
+
+No Xserver source, Present wire ABI, driver-facing ABI or HDR extension ABI
+was changed.
