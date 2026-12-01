@@ -3871,3 +3871,49 @@ The same Xserver source audit confirms that:
 
 No Xserver source, Present wire ABI, driver-facing ABI or HDR extension ABI
 was changed by this audit.
+
+
+
+## 30.58 — Entity-private lifetime and borrowed DRM-fd teardown (source audit, 2026-12-01)
+
+This follow-up checks whether the proposed entity-owned retirement state can
+use `modesettingEnt` lifetime and `fd_ref == 0` as its cleanup boundary.
+It is a source audit, not implementation authorization.
+
+Against `X11Libre/xserver:master` at
+`ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`:
+
+- `ms_setup_entity()` allocates `modesettingEntRec` in Xorg entity-private
+  storage only when the slot is empty. The modesetting `FreeScreen()` path
+  does not free this entity-private allocation.
+- For the ordinary opened-device path, `ms_get_drm_master_fd()` stores the
+  fd in `ms_ent->fd` and sets `fd_ref = 1`; subsequent heads reuse that fd
+  and increment the reference count. The final `FreeScreen()` decrements the
+  count and closes the fd for the ordinary PCI/opened-platform paths.
+- For `XF86_PDEV_SERVER_FD`, the fd comes from the platform device's
+  server-owned fd attribute. The final `FreeScreen()` deliberately skips
+  `ms_close_hw()` for this case, then clears `ms_ent->fd`. The server remains
+  the fd owner; `fd_ref == 0` is therefore not proof that the underlying DRM
+  file has been closed or that kernel scanout state has been torn down.
+- The entity-private allocation has no modesetting-owned destructor in this
+  path. A future entity-owned physical queue must define both its logical
+  retirement boundary and how state is reset when an owned fd is closed,
+  without assuming that every final screen reference closes the kernel file.
+- On borrowed/server-owned fd paths, unresolved accepted submissions and
+  possibly active scanout resources may need to remain quarantined beyond
+  `FreeScreen()`. Releasing them merely because `fd_ref` reached zero would
+  be unsafe. The exact server/platform owner teardown notification is not yet
+  identified.
+
+### Consequences
+
+1. Attach physical records to the entity-private owner only after defining
+   fd identity and ownership mode explicitly.
+2. Distinguish entity screen-reference count from actual DRM-file lifetime.
+3. Clear or free physical state only on a verified owned-fd close, a proven
+   replacement/disable, or another explicit owner teardown event.
+4. For borrowed fds with no such notification, retain bounded/quarantined
+   state rather than treating `FreeScreen()` as proof of kernel teardown.
+
+No Xserver source, Present wire ABI, driver-facing ABI or HDR extension ABI
+was changed by this audit.
