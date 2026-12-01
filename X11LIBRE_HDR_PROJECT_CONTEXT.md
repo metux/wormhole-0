@@ -1247,3 +1247,21 @@ The retirement model must observe every scanout-changing operation (modeset,
 disable/DPMS, TearFree and relevant PRIME/rotation transitions) or serialize/
 invalidate state when such a path runs. Unknown initial scanout remains
 conservative. Details in spec §30.62; no source or ABI change.
+
+
+## 2026-12-01 — Primary-plane baseline and OUT_FENCE_PTR audit (§30.63)
+
+- Linux GETPLANE returns the current plane `crtc_id` and `fb_id`. The
+  modesetting driver already discovers primary planes with `drmModeGetPlane()`
+  and prefers one attached to the CRTC, but discards the returned current FB.
+  A future per-CRTC baseline can use it only when the returned CRTC ID matches;
+  a compatible fallback plane is not proof of current scanout.
+- Atomic OUT_FENCE_PTR returns a per-CRTC sync-file fence signalled when the
+  commit's framebuffers have been scanned out. Linux documents it as signalling
+  at the same flip-completion boundary as the DRM event (`flip_done`), not a
+  stronger guarantee. It may be an independently pollable retirement token,
+  but does not replace event ordering, partial-submit accounting or current-FB
+  tracking. It is optional and atomic-only; legacy pageflips still use events.
+- Candidate: GETPLANE for the initial known state, normal events for MSC/order,
+  and evaluate OUT_FENCE_PTR as optional physical-retirement support. No
+  Xserver source or ABI change.
