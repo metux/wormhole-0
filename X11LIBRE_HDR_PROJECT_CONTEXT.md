@@ -1056,3 +1056,20 @@ This narrows the userspace lifetime requirement: the DDX need not necessarily
 retain the blob ID for the entire scanout interval, but it must track effective
 metadata where needed and preserve Present pixmap ownership until safe reuse.
 The accepted-event queue retirement blocker remains. No Xserver code/ABI change.
+
+
+## 2026-12-01 — Candidate static final-frame metadata value
+
+Spec §30.54 now proposes (not approved) a bounded v1 static metadata value
+mapping semantically to CTA-861 Static Metadata Type 1 / DRM
+`hdr_metadata_infoframe`: EOTF, RGB mastering primaries, mastering white
+point, max/min mastering luminance, MaxCLL and MaxFALL. Candidate fixed-point
+units mirror current Linux UAPI semantics (CIE xy at 1/50000; max mastering
+luminance, MaxCLL and MaxFALL in cd/m²; min mastering luminance at 0.0001
+cd/m²), but the extension must define its own stable enums and field encoding,
+not expose DRM structs.
+
+Still owner-review questions: zero/unspecified semantics, range and cross-field
+validation, EOTF match with committed output configuration, configuration
+generation token, and whether Type 1 is the only v1 descriptor. No metadata
+field schema or wire encoding has been approved.
