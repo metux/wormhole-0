@@ -3141,9 +3141,11 @@ freeze the client wire API.
    `drmModeAtomicReq` that commits the framebuffer/plane. For a clone
    configuration, include every attached connector's HDR metadata property
    in that same CRTC atomic request and require a common valid value.
-6. Retain the metadata/blob until the corresponding DRM completion or abort
-   path has definitively retired it. Keep ordinary Present/DRI2 pageflip call
-   sites unchanged by defaulting the new internal gate off.
+6. Retain the metadata/blob until normal DRM completion or a separately
+   specified queue-retirement/reconciliation path proves that scanout no longer
+   references it. A DDX queue abort alone is not sufficient. Keep ordinary
+   Present/DRI2 pageflip call sites unchanged by defaulting the new internal
+   gate off.
 
 ### Abort-path audit: why an unconditional Present Skip callback is unsafe
 
