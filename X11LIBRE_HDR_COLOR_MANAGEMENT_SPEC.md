@@ -2616,3 +2616,69 @@ atomic commit must not publish the new metadata as effective state.
 
 This is a design decision only. No Present-core, modesetting-DDX, KMS or
 protocol implementation is authorized by it.
+
+
+## 30.46 — Proposed one-shot Present companion request for final-frame metadata (2026-12-01)
+
+**Status: preferred design proposal for owner review; not wire-ABI approval or implementation authorization.**
+
+### Proposal
+
+Use a separate Color Management extension request to associate final composed-frame metadata with an existing Present request, without changing the Present wire protocol.
+
+Conceptual operation name: `AttachPresentFrameMetadata` (descriptive only; no extension name, opcode, request layout, field encoding or error number is assigned).
+
+The request identifies:
+- the target Window;
+- the exact `CARD32` Present serial used by the following `PresentPixmap`;
+- a bounded, typed v1 static final-frame metadata value.
+
+The server derives the sending Client. The metadata is supplied by the client that owns the negotiated color-managed compositor role; the exact role authorization and negotiation mechanism remain open. The metadata describes the complete final composed output frame after the compositor's spatial composition and compositor-owned tone/gamut mapping. It is not a per-window source description, sink capability, or partial-damage-only description.
+
+### One-shot pairing and lifetime
+
+- The companion request arms exactly one pending metadata record for that client.
+- The next `PresentPixmap` request from that client must match both Window and serial. On a match, the server consumes the pending record exactly once. On a mismatch, the Present request fails rather than silently presenting with stale or misassociated metadata, and the pending record is discarded.
+- A second companion request while one is armed is rejected. This bounds pending state to one record per client and avoids unbounded orphaned metadata queues.
+- The record is cleared on client disconnect and must not survive destruction/reuse of the target Window resource.
+- If the matching Present request fails validation or cannot be scheduled, the consumed metadata is released; it must never remain armed for a later request.
+- Present serial wrap/reuse is safe because the serial is used only for the one-shot wire pairing. Once consumed, the immutable metadata is attached to the server's unique internal Present event/frame object, not kept in a long-lived map keyed by the client serial.
+
+This intentionally limits pipelining to metadata/Present pairs per client. A client can pipeline multiple pairs in request order, but cannot arm several future frames at once.
+
+### Present-core capture and DDX handoff
+
+The natural ownership point is the existing `present_vblank` object: it already captures the Present serial, Window, Pixmap, fences and scheduling state. On a successful pairing, it owns an immutable reference to the metadata until completion, abort or destruction.
+
+Present generates a unique 64-bit internal `event_id` for the scheduled presentation. The existing modesetting Present hook receives that event ID for both real flips and TearFree fake flips. The metadata must therefore be retrievable/copyable by that event ID while the vblank object is live, then copied into the DDX-owned flip event. This avoids using the client-supplied 32-bit serial as a driver/KMS lifetime key.
+
+Do not casually append a callback to `present_screen_info`: it is a driver-facing structure in `include/present.h`, and current `present_screen_init()` copies the whole structure. A versioned extension would require version-aware size/copy handling so an older out-of-tree driver with the v1 structure is never over-read. A small additive accessor keyed by the internal event ID is a candidate that avoids changing the structure layout; its visibility, ownership/refcount contract and header placement still need review.
+
+### Physical presentation paths
+
+1. **Direct pageflip:** carry the immutable metadata from the Present event through the modesetting flip event and shared multi-CRTC flip data. Each CRTC's atomic request commits the matching connector metadata blob with that CRTC's framebuffer/plane state. Clone connectors attached to that CRTC receive the metadata for the shared frame.
+2. **TearFree fake-to-physical flip:** the fake Present flip must carry its metadata into the existing per-CRTC TearFree FIFO, alongside the current `tearfree_seq` generation. The later physical TearFree flip selects metadata from the same eligible queue generation that supplies the displayed contents. Existing TearFree notification code can retire multiple fake Present events on one physical flip; if those events are coalesced, the latest eligible metadata must describe the complete resulting frame and is the candidate for the physical commit. This relies on each metadata-bearing Present describing the complete post-update frame, even if its pixel update region is partial.
+3. **Ordinary copy path:** the existing Present copy path does not itself provide an exact physical framebuffer flip transaction. A metadata-bearing Present must not silently use this path. v1 should reject it before scheduling, or report a skipped presentation if a later flip attempt falls back to copy. The same fail-closed rule applies if a TearFree fake/physical flip cannot carry and commit the metadata. No stale or previous frame metadata may be substituted.
+
+The existing modesetting implementation fans one shared framebuffer flip out into separate per-CRTC commits. The metadata follows each CRTC commit, but partial success across CRTCs is possible today. Whether v1 requires coordinated rollback/disable behavior after a partial multi-CRTC failure remains an explicit design gate. Per-output metadata differences for extended-desktop outputs also remain open; the proposal initially assumes one frame metadata value for the shared submitted desktop frame.
+
+### KMS and failure semantics
+
+- The metadata blob is immutable for the frame and is committed atomically with the framebuffer/plane state for the actual physical presentation.
+- Persistent per-output colorspace/max-bpc state remains separate.
+- A validation or atomic-commit failure must not publish the new metadata as effective state. Do not retry the same frame through an untagged copy path while leaving HDR signaling enabled.
+- Unflip, DPMS, output disable, modeset and hotplug transitions must preserve or explicitly clear the effective metadata consistently with the framebuffer actually being scanned out.
+- Blob lifetime must cover all nonblocking per-CRTC commits and their abort/completion paths.
+
+### v1 scope and unresolved items
+
+The request carries **static** final-frame metadata only. Dynamic metadata remains deferred from v1. The exact typed fields, numeric units, bounds, extension operation/opcode, authorization, output selection, per-CRTC partial-failure policy and exact Present-core accessor/driver plumbing remain open.
+
+### Required tests
+
+- Raw Go XTS: correct Window/serial pairing; mismatched Window or serial; missing companion; duplicate armed request; one-shot consumption; serial wrap/reuse; client disconnect; Window destruction/XID reuse; both client byte orders.
+- Present-core tests: metadata ownership/refcount through queue, wait fence, flip-ready queue, completion, abort, failed scheduling and Window destruction.
+- modesetting tests: direct flip, queued flip, multi-CRTC fan-out, clone connectors, TearFree generation deferral/coalescing, copy-only rejection, flip failure, unflip, DPMS, hotplug and DRM blob lifetime.
+- End-to-end HDR XTS remains gated by `XTS_HDR=1` and requires a genuinely HDR-capable server. Do not invent a wire test before the request ABI is approved.
+
+This proposal refines the candidate association described in §30.44. It does not change the owner-approved metadata authority in §30.45 and does not authorize implementation.
