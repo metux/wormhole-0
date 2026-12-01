@@ -1896,3 +1896,34 @@ exist but are unbuilt/unrun; no physical VKMS/hardware integration test exists.
 Keep the branch as a candidate. Owner confirmation is required for the
 live-query versus per-CRTC state choice and for completing event lookup
 independently of ms_drm_queue before calling the design complete or merging.
+
+
+### 2026-12-01 — Owner-approved entity physical ledger (§30.91)
+
+Owner approved implementation of the independent entity-owned physical event
+ledger and per-CRTC current-scanout table from spec §30.84. The implementation
+retains live DRM CRTC/plane queries as an additional retirement guard.
+
+Current Xserver branch HEAD:
+9687a6f15373145c085a05ef36ed64b44d2ee821 (38 ahead / 0 behind master).
+
+The entity ledger now resolves physical events by DRM FD/stream plus sequence,
+without depending on ms_drm_queue or ms_flipdata. The logical queue is
+generation-scoped and can be discarded at server-generation reset while
+accepted physical records remain. Physical records contain stable CRTC/FB IDs
+only. Per-CRTC scanout is seeded on attach, updated by physical pageflip
+completion, refreshed after synchronous modeset/DPMS/disable and invalidated
+on stream change. Retired FBs are stream-scoped and remain quarantined if
+queries fail or the originating stream is gone.
+
+Pure unit tests cover pending target protection before latch, physical
+completion after logical cancellation, stream/sequence matching,
+accepted-only completion and current-scanout guards. Tests are added but not
+built or run. No VKMS/hardware integration test or CI result exists yet.
+Remaining integration coverage: plane-query failure, lost events,
+reattachment with unresolved accepted submissions, TearFree/rotation teardown
+while pending, and multi-CRTC physical completion. Cursor GEM-handle lifetime
+and HDR metadata blob lifetime remain separate outstanding work.
+
+PR #4240 remains untouched. Do not merge before build/unit execution and
+physical integration validation. This supersedes §30.90's owner-approval gate.

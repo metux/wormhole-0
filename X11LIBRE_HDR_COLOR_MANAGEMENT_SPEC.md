@@ -6126,3 +6126,84 @@ owner confirms whether to:
 - complete the physical event lookup independently of ms_drm_queue.
 
 Current candidate branch HEAD: a1e86ac79146367a4f5cceea301c63e879fe4e8c.
+
+
+## 30.91 — Owner-approved entity physical ledger and per-CRTC scanout state (2026-12-01)
+
+### Owner decision
+
+The owner approved implementation of both §30.84 requirements in the
+HDR integration branch:
+- an entity-owned accepted-submission ledger whose physical event lookup does
+  not depend on ms_drm_queue or ms_flipdata; and
+- an entity-owned per-CRTC current-scanout table updated by physical pageflip
+  completion and synchronous modeset/disable completion.
+
+The implementation retains live DRM CRTC/plane queries as an additional
+conservative retirement check. The table is not treated as a replacement for
+those kernel queries. This decision authorizes implementation on
+feature/hdr-color-management; it does not authorize merge or declare the code
+validated. See
+decisions/2026-12-01--hdr-ddx-physical-retirement-ledger.md.
+
+### Candidate implementation
+
+Current Xserver branch:
+X11Libre/xserver:feature/hdr-color-management
+HEAD 9687a6f15373145c085a05ef36ed64b44d2ee821 (38 commits ahead / 0 behind master at this checkpoint).
+
+- modesettingEntRec now owns a persistent entity index node, pending physical
+  submissions, current-scanout records, and retired-FB ownership.
+- Pending physical records contain only stable values: DRM sequence, DRM
+  stream ID, CRTC ID, old/target FB IDs, accepted state and retirement intent.
+  They contain no ScreenPtr, ScrnInfoPtr, xf86CrtcPtr, or logical flipdata
+  pointer.
+- A process-wide entity index resolves a DRM event by current FD and sequence.
+  Physical completion consumes the entity ledger before looking for the
+  optional logical queue record. A late event therefore completes physical
+  state after the logical payload or queue entry has been discarded.
+- Server-generation reset now discards the generation-scoped logical queue;
+  accepted physical records remain in the entity ledger. Sequence allocation
+  avoids live physical records as well as logical queue entries.
+- Physical records are keyed by DRM stream ID plus sequence. Stream identity
+  changes when an owned DRM FD is closed or a different FD is attached.
+  Borrowed FDs preserve stream identity across Screen detach/reattach while
+  the same descriptor remains in use.
+- Per-CRTC scanout state is seeded/refreshed on DRM stream attach, updated from
+  stable CRTC/FB IDs on physical pageflip completion, and refreshed after
+  synchronous modeset, DPMS and disable paths. The snapshot is invalidated
+  when the underlying DRM stream changes.
+- Retired FB records are stream-scoped. A sweep releases an FB only when no
+  current-scanout record, CRTC query, plane query, or pending submission
+  references it. Query failures retain the record; old-stream records remain
+  quarantined rather than being applied to a replacement DRM stream.
+- Accepted logical queue records are detached from their Screen/CRTC pointers
+  at Screen close. Logical queue records are dropped at generation reset;
+  physical event handling does not depend on retaining them.
+
+### Regression coverage and limits
+
+The Xorg unit suite now includes pure state tests for:
+- target-FB protection before the target appears in current plane state;
+- physical completion after logical queue cancellation;
+- DRM stream and sequence mismatch;
+- rejection of completion for an unaccepted submission; and
+- per-CRTC current-scanout retirement guards.
+
+Existing pageflip logical-accounting tests continue to cover early/late
+reference-CRTC events, submission-loop completion, partial multi-CRTC success,
+queue failure and callback idempotence.
+
+These tests have been added but not built or run. No local build, VKMS/hardware
+integration run, or CI result is available for this checkpoint. The remaining
+integration cases include plane-query failure, event loss, stream reattachment
+with an unresolved accepted submission, TearFree/rotation teardown while a
+flip is pending, and multi-CRTC physical completion on VKMS/hardware.
+
+Cursor GEM-handle teardown remains a separate path; HDR_OUTPUT_METADATA blob
+lifetime remains unimplemented. PR #4240 is untouched. Do not merge until the
+unit suite is built/run and the physical integration cases are exercised.
+
+This supersedes the owner-gate status in §30.90. The normative requirements
+in §30.84 remain in force; this section records the current candidate
+implementation and its validation limits.
