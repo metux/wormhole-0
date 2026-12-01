@@ -1692,3 +1692,29 @@ Current-epoch queue records still hold `xf86CrtcPtr`; this is not yet a
 stable reference-counted CRTC owner or physical scanout retirement solution.
 No local build/test; no CI status records. HDR branch is 7 ahead / 0 behind
 master. PR #4240 untouched. See normative spec §30.82.
+
+
+
+## 2026-12-01 — Pageflip/TearFree retirement audit (§30.83)
+
+The latest source audit confirms:
+
+- Normal pageflip removes `old_fb_id` only from the completion callback.
+  `ms_pageflip_abort()` frees logical flipdata without preserving or
+  retiring that FB ID; a late kernel event is marked aborted and skips the
+  normal handler.
+- `flip_count` is both an object reference count and the submission
+  completion test. Events dispatched during a queue retry can complete while
+  the local submission reference still exists; partial multi-CRTC success
+  therefore needs separate submission/pending counters.
+- One failed CRTC can continue using the old shared FB after other CRTCs
+  complete. The current unconditional FB removal has no plane-usage check or
+  retry tracking.
+- TearFree destruction removes FB IDs and destroys BOs immediately. Normal
+  modeset preparation drains first, but CloseScreen's `drmmode_free_bos()`
+  path does not establish a confirmed disable before releasing them.
+
+Normative spec §30.83 defines the next implementation: an entity-owned
+pending-FB/BO registry, plane-usage-based retirement sweep, quarantine on
+uncertain state, and separate logical vs physical pageflip accounting.
+No such registry is implemented yet.
