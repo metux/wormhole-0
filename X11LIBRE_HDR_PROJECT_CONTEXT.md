@@ -1598,3 +1598,34 @@ DRM file/event queue while the inherited original remains open. Do not retain
 the duplicate for process lifetime merely to preserve event delivery. Keep
 the entity event-stream epoch continuous across close/re-dup. Detailed
 correction is in spec §30.77.
+
+
+
+## 2026-12-01 — Vblank queue call-site and multi-GPU drain audit (§30.79)
+
+On `X11Libre/xserver:feature/hdr-color-management`, the queue migration
+surface was mapped against the current source:
+
+- `ms_drm_queue` still stores `ScrnInfoPtr` and `xf86CrtcPtr`; event
+  completion and MSC conversion dereference both the CRTC and its
+  `drmmode_crtc_private_rec`.
+- `msc_prev`, `msc_high`, and `next_msc` are operationally used only in
+  `vblank.c`, with `next_msc` initialized in `drmmode_display.c`.
+- `ms_drm_queue_is_empty()` is process-global, while
+  `ms_drain_drm_events(screen)` polls only that Screen's DRM FD. Pending
+  events on another GPU can therefore prevent a drain from completing.
+- `ms_drm_abort_seq(ScrnInfoPtr, seq)` currently ignores its ScrnInfo
+  argument; revised ownership should use an explicit Screen token or epoch.
+- Sequence allocation remains process-global, but lookup must also validate
+  the event epoch/FD to avoid cross-stream matches after wrap/reuse.
+
+The complete evidence, affected functions, cohesive conversion requirements,
+and regression cases are recorded in normative spec §30.79
+(commit `e7c58042414c03d623ed5d457966051aa3e190bc`).
+
+No Xserver code or ABI changed. The Xserver HDR branch remains 3 commits
+ahead / 0 behind master at the previously verified base
+`ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`; the latest code commit remains
+`4505b0020b0dae4f2debd63ed2305fdf252cdae8`. No current CI status was
+returned for that commit, so do not claim a green build. PR #4240 remains
+separate and untouched.
