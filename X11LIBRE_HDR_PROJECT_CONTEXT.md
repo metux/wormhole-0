@@ -962,10 +962,9 @@ Normative record:
 - `X11LIBRE_HDR_COLOR_MANAGEMENT_SPEC.md`, §§30.49–30.50.
 - `decisions/2026-12-01--hdr-single-crtc-present-v1.md`.
 
-Next: turn this policy into a narrowly scoped Present/modesetting implementation
-plan, first tracing the precise pre-submit eligibility point and how to
-guarantee the Skip path before any copy or KMS submission. Keep implementation
-separate until its code-level acceptance criteria and tests are reviewed.
+The source-level implementation plan and the asynchronous-abort blocker are
+now recorded in spec §30.51. Do not start implementation until the abort
+handoff, ownership/lifetime rules and acceptance tests have been reviewed.
 
 
 ## 2026-12-01 — Present v1 source-level implementation plan
