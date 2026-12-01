@@ -6234,3 +6234,22 @@ Current Xserver branch HEAD:
 Push workflow run 46709726276 is pending/in progress at this checkpoint; no
 conclusion is available yet. Do not treat the branch as build-green until this
 exact-head run completes. PR #4240 remains untouched.
+
+
+## 30.93 — Follow-up CI warning cleanup (2026-12-01)
+
+Exact-head CI run 46709726276 on 4face90 exposed one additional -Werror:
+after the previous unused-local cleanup, vblank.c still declared a
+ms_drm_current_scanout pointer in ms_drm_entity_refresh_scanout() even though
+invalidation had been factored into ms_drm_entity_invalidate_scanout(). The
+unused declaration has been removed in 75f4fd39bc636c733c62d499cc4c6104df8078c3.
+
+Run 46709726276 also confirms the Alpine build passed. RHEL 9 and RHEL 10
+reached vblank.c and failed on the same unused-local warning; the preceding
+drmmode_display.c unused-local issue was already fixed and that file compiled
+in both jobs.
+
+Current Xserver branch HEAD:
+75f4fd39bc636c733c62d499cc4c6104df8078c3 (42 ahead / 0 behind master).
+Exact-head push workflow run 46710267351 is pending at this checkpoint. No
+green exact-head conclusion is available. PR #4240 remains untouched.

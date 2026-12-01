@@ -1951,3 +1951,17 @@ CI:
 No merge. PR #4240 remains untouched. Next: finish exact-head CI and then add
 VKMS/hardware integration coverage for lost events, query failure, stream
 reattach, multi-CRTC partial completion and TearFree/rotation teardown.
+
+
+### 2026-12-01 — Follow-up CI warning cleanup (§30.93)
+
+Run 46709726276 confirmed Alpine success and found one further -Werror in
+vblank.c: an unused current-scanout pointer left after invalidation was factored
+into its own helper. Removed in 75f4fd39bc636c733c62d499cc4c6104df8078c3.
+RHEL 9/10 reached vblank.c and failed on that same warning; the earlier
+drmmode_display.c unused-local failure was fixed and that translation unit
+compiled in both jobs.
+
+Current Xserver HEAD: 75f4fd39bc636c733c62d499cc4c6104df8078c3 (42 ahead / 0 behind master).
+Exact-head run 46710267351 is pending; no green exact-head result. PR #4240
+remains untouched.
