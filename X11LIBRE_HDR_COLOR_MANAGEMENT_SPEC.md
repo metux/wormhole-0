@@ -3233,3 +3233,133 @@ pixmap/metadata/blob is released while it may still be scanned out.
 
 No Xserver source, Present wire ABI, driver-facing structure layout or HDR
 extension ABI was changed by this audit.
+
+
+## 30.52 — Accepted pageflip queue retirement and screen-generation lifetime (source audit, 2026-12-01)
+
+Source audit against `X11Libre/xserver:master` at
+`ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`. This deepens the queue-abort
+blocker in §30.51. It is an audit and design constraint, not an implementation
+authorization.
+
+### Verified current queue behavior
+
+- The internal `ms_drm_queue` record in
+  `hw/xfree86/drivers/video/modesetting/driver.h` has `kernel_queued` and
+  `aborted` flags. `ms_drm_abort_one()` in `vblank.c` removes and frees a
+  non-kernel-queued entry immediately after calling its abort callback. For a
+  kernel-queued entry, it calls the abort callback, marks the entry aborted,
+  and leaves the queue record in place until the DRM event arrives.
+- The vblank path explicitly sets `kernel_queued` through
+  `ms_drm_set_seq_queued()` after successful `drmCrtcQueueSequence()` or
+  `drmWaitVBlank()` queueing.
+- The pageflip path allocates the same queue record in
+  `queue_flip_on_crtc()`, then calls `do_queue_flip_on_crtc()`. A successful
+  `drmmode_crtc_flip()` returns from the retry loop, but no corresponding
+  operation marks that queue entry `kernel_queued`. Therefore the shared
+  queue currently treats an accepted pageflip like a userspace-only pending
+  entry when it is aborted.
+- Consequently, `ms_drm_abort_scrn()` during `ms_vblank_close_screen()`
+  can remove the pageflip queue entry and call `ms_pageflip_abort()`
+  immediately, even though a prior nonblocking atomic commit/pageflip ioctl
+  may already have been accepted by KMS. The callback drops the per-CRTC
+  flip reference and may invoke the extension abort handler when it is the
+  last reference.
+- The normal DRM event handler removes a matching queue entry and calls its
+  completion handler only when it is not marked aborted. For an aborted,
+  kernel-queued entry, the record is retired on the later DRM event without
+  invoking the normal completion handler.
+- `ms_vblank_close_screen()` aborts this screen's queue entries; it does not
+  first drain accepted pageflip events. The static queue is reinitialized by
+  `ms_vblank_screen_init()` on the next server generation. The source comment
+  explains that the DRM fd is not closed and outstanding kernel events cannot
+  simply be drained as part of the old generation's normal screen lifetime.
+- `ms_drain_drm_events()` exists and blocks until the global queue becomes
+  empty, but it is not the close-screen retirement mechanism. It must not be
+  treated as a general solution without accounting for unrelated vblank
+  entries, disabled CRTCs and lost/device-error event delivery.
+- The normal pageflip completion path removes the old framebuffer only after
+  the final CRTC event. The abort path does not run that old-FB retirement
+  logic. Separately, `drmmode_free_bos()` removes the current framebuffer
+  handle and drops GBM BO references during modesetting screen close. A
+  metadata implementation must explicitly account for both accepted in-flight
+  commits and the framebuffer/metadata state that remains current scanout.
+
+### Consequences
+
+The queue needs two distinct lifetimes that the current pageflip abort path
+collapses:
+
+1. **Logical Present/client event lifetime:** the client-facing completion may
+   be cancelled because the window, client or screen generation is going
+   away.
+2. **Physical KMS submission/scanout lifetime:** once a nonblocking commit has
+   been accepted, the kernel may still apply it and later emit its event. Its
+   framebuffer and metadata must remain correctly referenced, and the newly
+   scanned-out frame remains current until a later physical commit replaces
+   it or a teardown operation proves it is no longer scanned out.
+
+Cancelling the logical event must not free the physical submission record or
+cause an early Present Skip/Idle. Conversely, receiving the pageflip event
+proves that this commit completed; it does not mean that the newly committed
+frame is already safe to release. It becomes releasable only when a later
+physical presentation or a proven disable/replace transition retires it.
+
+### Candidate queue-retirement model for review
+
+A safe design likely needs an explicit distinction between:
+- failure before KMS accepts the commit (safe synchronous rejection);
+- accepted commit awaiting its DRM event;
+- accepted commit whose client/Present event was cancelled;
+- completed commit whose framebuffer/metadata is now the current scanout state;
+- a later commit/disable that retires the prior scanout state; and
+- device/screen-generation teardown where event delivery or screen objects may no longer be available.
+
+Candidate mechanics, to be proven against all existing callers before coding:
+
+1. Mark a pageflip queue entry as kernel-accepted only after
+   `drmmode_crtc_flip()` returns success. The existing `kernel_queued`
+   flag may be reusable, but its queue ordering/MSC assumptions must be
+   checked before sharing the vblank helper.
+2. Separate logical cancellation notification from final physical-record
+   retirement. An optional queue retirement callback (or equivalent state
+   machine) may be needed so an aborted accepted entry can suppress the
+   client completion while still releasing its DDX-owned references when the
+   DRM event is finally consumed.
+3. Keep the newly committed framebuffer/metadata as per-CRTC current-scanout
+   state after the completion event. Retire the previous state only at the
+   next confirmed commit/disable transition. The queue record for one event
+   must not be mistaken for the lifetime of the currently scanned-out frame.
+4. Screen close/server regeneration must either transfer accepted records to
+   a device/entity-lifetime owner that survives the screen generation, or
+   establish a bounded teardown sequence that replaces/disables scanout and
+   confirms retirement before freeing client/GBM/blob state. Do not blindly
+   reinitialize away accepted queue records.
+5. Define behavior for a lost DRM event, device unplug, fd teardown and
+   failure to commit the safe replacement. No unbounded wait, guessed
+   completion, early Idle or unsafe resource free is acceptable.
+
+This candidate is not yet a selected implementation design. In particular,
+merely setting `kernel_queued` for pageflips is insufficient: the existing
+aborted-event path deliberately skips the normal handler, so the accepted
+physical record still needs a retirement callback/state owner, and current
+scanout lifetime extends beyond the event.
+
+### Required regressions before metadata Present can ship
+
+- Abort an accepted pageflip through explicit queue cancellation; verify client
+  completion is suppressed as intended but physical references remain until
+  the DRM event is consumed.
+- Close/recreate the screen generation with an accepted pageflip; verify no
+  accepted queue record is lost and no pixmap/FB/blob is released while it may
+  be scanned out.
+- Complete one accepted flip, then submit a second; verify the first frame's
+  resources are retired only after the second commit completes.
+- Replace/disable scanout during teardown; verify old frame and metadata are
+  retired only after the replacement is known to have taken effect.
+- Inject missing/lost DRM event and device-error cases; verify the policy does
+  not hang indefinitely or free potentially active resources.
+- Preserve existing vblank, DRI2, ordinary Present, shared-pixmap and TearFree
+  queue semantics.
+
+No Xserver code or ABI change was made by this audit.
