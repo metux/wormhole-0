@@ -919,7 +919,7 @@ The user clarified that Wormhole is the shared project noticeboard, not a PR wor
 
 - decisions/2026-11-30--hdr-versioned-output-configuration-api.md: color-specific per-output configuration uses typed, versioned Color Management requests. RandR remains responsible for output identity, geometry and mode timings and may expose read-only capabilities/effective committed state. No generic RandR property writes or raw DRM property IDs. Atomic commit, publish-on-success and rollback to the prior valid state are required. Exact wire fields and semantics remain open.
 - decisions/2026-12-01--hdr-final-frame-metadata-authority.md: when a compositor explicitly negotiates the color-managed handoff, it supplies final composed-frame metadata; Xserver validates and atomically binds it to the physical KMS presentation. Without that contract, Xserver supplies metadata only if its own output path can determine final-frame semantics; otherwise use safe non-HDR signaling. Dynamic metadata is deferred from v1.
-- The normative spec now records these in §§9.2–9.3 and §30.45. §30.46 is the one-shot Present companion-request proposal; §30.47 records the Present callback/TearFree audit; §30.48 is the conservative fail-closed v1 candidate; §30.49 records the more detailed multi-CRTC partial-submit/refcount/copy-fallback behavior.
+- The normative spec now records these in §§9.2–9.3 and §30.45. §30.46 now records the owner-approved one-shot Present companion-request direction (separate Color Management request keyed by Window + exact Present serial, consumed once; no Present wire change); §30.47 records the Present callback/TearFree audit; §30.48 is the conservative fail-closed v1 candidate; §30.49 records the more detailed multi-CRTC partial-submit/refcount/copy-fallback behavior.
 - Mixed SDR/HDR aggregation, exact request ABI, compositor authorization and the multi-CRTC partial-failure policy remain open. No implementation is authorized by these design decisions.
 
 ### Wormhole / workspace commits
@@ -965,8 +965,7 @@ Normative record:
 The source-level implementation plan and the refined DDX queue-abort audit
 are recorded in spec §30.51. Do not translate a DDX queue abort directly into
 Present Skip/Idle: it does not prove that KMS did not accept or complete the
-flip. The metadata/Present one-shot pairing remains a proposal in §30.46;
-wire fields and authorization are not yet approved.
+flip. The owner approved the §30.46 API direction: a separate Color Management companion request binds bounded static final-frame metadata once to the following PresentPixmap by Window + exact CARD32 serial, without changing Present's wire protocol. Exact wire fields/encoding, extension version/opcode, error behavior, compositor authorization/negotiation, generation handling and implementation remain open. The approval is direction-only, not implementation authorization.
 
 
 ## 2026-12-01 — Present v1 source-level implementation plan
@@ -1003,3 +1002,18 @@ Relevant files: `Xext/present/present_vblank.c`,
 `Xext/present/present_scmd.c`,
 `hw/xfree86/drivers/video/modesetting/present.c`,
 `pageflip.c`, `vblank.c`, and `drmmode_display.c`.
+
+
+## 2026-12-01 — Present metadata association API direction approved
+
+The owner approved the direction in spec §30.46:
+
+- Use a separate Color Management extension companion request; do not modify the existing Present wire protocol.
+- Pair bounded typed v1 static final-frame metadata with the following `PresentPixmap` using both target Window and exact `CARD32` Present serial.
+- Derive the Client server-side. Permit one armed record per client, consume exactly once, reject/discard on mismatch, reject a second armed request, and clear pending state on disconnect or target Window destruction/reuse.
+- After pairing, bind immutable metadata to the server's unique internal Present event/frame identity, not a long-lived client-serial map.
+- Metadata describes the complete final composed frame from the negotiated color-managed compositor, not per-window source metadata.
+
+This approves only the API direction. Extension name/opcode/version, exact request/reply fields, metadata encoding/units/ranges, authorization/negotiation, errors, generation tokens, accessor ABI and Xserver implementation remain open. Dynamic metadata remains deferred from v1.
+
+The physical Present path remains bounded by §§30.50–30.51: direct flip only, exactly one active CRTC, atomic KMS only, no copy/TearFree metadata path, and no unsafe Skip/resource release from an asynchronous DDX abort callback. No Xserver source or ABI change is authorized by this decision.
