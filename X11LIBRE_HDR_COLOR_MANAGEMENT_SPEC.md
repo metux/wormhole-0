@@ -4768,3 +4768,67 @@ no owner close notification cannot be declared a terminated epoch by
 
 This is a design proposal only. No Xserver source, Present wire ABI,
 driver-facing ABI or HDR extension ABI was changed.
+
+
+
+## 30.69 — Fenced replacement commit as conditional recovery barrier (design proposal, 2026-12-01)
+
+A possible way to resolve an old accepted transition after its DRM event
+recipient has disappeared is to submit a later atomic replacement on the same
+CRTC from a new DRM file, with OUT_FENCE_PTR attached to that replacement.
+
+### Kernel ordering evidence
+
+Linux master
+`19cc08c1a6a650f8e54c0461ff198be6448f425d` documents that atomic state
+changes are sequenced per CRTC through `struct drm_crtc_commit`
+(`Documentation/gpu/drm-kms.rst`). The current atomic helper implementation
+tracks `flip_done`, prevents a nonblocking userspace commit from getting
+ahead of an unfinished previous CRTC commit (`-EBUSY`), and waits for
+previous commit dependencies in the helper worker. The dependency wait has a
+10-second timeout and logs failure; it is not an unconditional proof that a
+broken driver completed the old commit.
+The CRTC OUT_FENCE signals at `flip_done`, i.e. when the new commit's
+framebuffers have been scanned out.
+
+### Conditional recovery sequence
+
+For an atomic driver whose commit implementation correctly obeys the
+per-CRTC commit-ordering contract:
+
+1. Reopen/use a valid DRM file and determine the CRTC/primary-plane state.
+2. Submit a replacement FB (or a deliberate disable) on the affected CRTC,
+   with OUT_FENCE_PTR on that same commit.
+3. If the driver rejects the commit as busy, do not release anything; retry
+   only through a bounded, explicit recovery policy.
+4. When the replacement commit's out-fence signals, the replacement frame
+   has reached flip_done. Because commits on that CRTC are ordered, this can
+   serve as a later physical boundary after prior accepted transitions.
+5. Update the per-CRTC confirmed/possible FB state and release only resources
+   that no other CRTC or transition can still reference.
+
+This is a candidate recovery path for an old file whose event delivery ended
+but whose kernel completion path still ran. It is not a generic answer to a
+driver/hardware failure that prevents the earlier commit's flip_done from
+completing. The helper dependency wait can time out; a driver that does not
+implement the required per-CRTC sequencing cannot use this inference.
+
+### Constraints and unresolved points
+
+- The replacement commit must be on the same CRTC and must include a real
+  replacement/disable of every plane that may still reference the old FB.
+  A primary-plane-only update does not retire an old FB still used by another
+  plane.
+- Multi-CRTC recovery is per CRTC; do not treat one CRTC's fence as covering
+  another CRTC.
+- The new commit's out-fence is the physical boundary. A successful ioctl
+  return or GETPLANE snapshot is not.
+- Do not let the new file epoch's event sequence consume or reorder old-epoch
+  entries. The fence is attached to the physical record; ordinary event queue
+  bookkeeping remains separate.
+- Need a safe replacement FB and a clear policy for disabled/unassigned CRTCs,
+  PRIME/TearFree/rotation planes, and unknown initial state.
+- Need to confirm the Xserver/libdrm property plumbing can create, retain and
+  poll the out-fence FD without adding an unnecessary minimum libdrm version.
+
+No implementation authorization or Xserver source change.
