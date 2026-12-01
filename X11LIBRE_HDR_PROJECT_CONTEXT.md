@@ -1497,3 +1497,25 @@ Regression tests should cover hotplug add with pending events, removal of the
 notifier-owning Screen while a sibling shares the FD, post-removal event
 consumption, and last borrowed-FD Screen remove/re-add in one generation.
 See spec §30.72. No source or ABI change.
+
+
+
+## 2026-12-01 — Minimal hotplug-safe event queue proposal (§30.73)
+
+The proposed minimal coherent design now consists of:
+- process-global queue initialized once, with process-global immutable DRM event
+  context and FD-only notifier callback (no Screen closure);
+- process-global sequence allocator preserved across Screen add/remove and
+  server generations;
+- stable event-order state keyed by DRM device-instance generation plus CRTC
+  ID, holding MSC wrap and next-MSC ordering state;
+- queue entries with separate stable event-order, optional logical callback,
+  and optional physical-transition references;
+- Screen close cancels logical work and detaches live CRTC scheduling state;
+  late events consume/update stable records without dereferencing removed
+  Screen/ScrnInfo/modesetting/Present objects;
+- physical transition records remain quarantined independently when no
+  completion token exists.
+
+Implementation order and hotplug/regeneration regression cases are in spec
+§30.73. This remains a design proposal; no Xserver source or ABI change.
