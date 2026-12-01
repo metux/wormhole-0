@@ -1468,3 +1468,32 @@ regression test are designed. Closing the duplicate would still not prove
 final DRM `struct file` release while the external original remains open.
 Detailed evidence and proposed ownership choices are in spec §30.71.
 No Xserver source change.
+
+
+
+## 2026-12-01 — Runtime GPU hot-unplug queue/notifier lifetime (§30.72)
+
+Correction to the earlier screen-lifetime audit: `xf86DeleteScreen()` has
+a live runtime call path. Platform DRM removal in
+`hw/xfree86/os-support/shared/drm_platform.c` calls
+`xf86platformRemoveDevice()`, which closes and deletes the GPU Screen while
+the server and potentially sibling Screens remain active.
+
+This exposes two concrete modesetting hazards:
+1. `ms_vblank_screen_init()` reinitializes the process-global
+   `ms_drm_queue` on every ScreenInit. Hotplug-adding a GPU Screen can thus
+   discard pending event records belonging to another still-live Screen.
+2. The first Screen sharing an entity registers `SetNotifyFd()` with its
+   `ScreenPtr` as callback data. Sibling Screens only increment
+   `fd_wakeup_ref`. If that first Screen is removed while a sibling remains,
+   the notifier is retained with a stale Screen closure: a UAF risk.
+
+The event context has identical version and static callbacks for every
+modesetting Screen, so a process-global context and FD-only callback are a
+candidate fix. Queue records for a removed Screen are logically aborted but
+kernel-queued records remain; their post-removal event handling must not rely
+on freed Screen/ScrnInfo/modesetting state or accidentally leaked CRTC objects.
+Regression tests should cover hotplug add with pending events, removal of the
+notifier-owning Screen while a sibling shares the FD, post-removal event
+consumption, and last borrowed-FD Screen remove/re-add in one generation.
+See spec §30.72. No source or ABI change.
