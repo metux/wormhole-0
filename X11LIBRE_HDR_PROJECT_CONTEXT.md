@@ -1327,3 +1327,45 @@ conservative. Details in spec §30.62; no source or ABI change.
   require a driver-specific guarantee or quarantine.
 - Missing event/no fence on legacy path remains an open lifetime boundary.
   No source change.
+
+
+
+## 2026-12-01 — DRM file release and lost-event quarantine (§30.67)
+
+Linux DRM master was audited at
+`19cc08c1a6a650f8e54c0461ff198be6448f425d` (`drm_file.c`,
+`drm_framebuffer.c`, DRM event helpers). The resulting design evidence is
+recorded in `X11LIBRE_HDR_COLOR_MANAGEMENT_SPEC.md` §30.67.
+
+- Actual release of a DRM `struct file` unlinks its pending events and sets
+  their `file_priv` to NULL. A later kernel completion still runs; the DRM
+  event helper signals kernel completion / attached DMA fence, then frees the
+  event rather than delivering it to the closed userspace file. Thus file
+  release terminates event delivery but does not cancel an accepted KMS
+  operation or prove scanout stopped.
+- Closing one descriptor is not necessarily final `struct file` release
+  when duplicated/retained references exist. Distinguish the DDX descriptor
+  from the kernel open-file lifetime.
+- File release calls `drm_fb_release()`, which attempts to remove that
+  file's FBs from active use. Atomic `drm_framebuffer_remove()` reports
+  failures only through `WARN()`; the void release path provides no
+  userspace-visible proof that every plane was detached. Device-wide last
+  close also restores an in-kernel DRM client, not a DDX-visible retirement
+  event.
+- A retained OUT_FENCE_PTR sync-file remains independently pollable after
+  the DRM event recipient disappears: kernel completion signals its fence
+  before checking `file_priv`. Keep the normal queue ordering placeholder
+  until its MSC/order obligation is resolved.
+- For legacy/no-fence operations whose event recipient disappears, do not
+  synthesize completion from close, timeout, `fd_ref == 0`, RMFB success or
+  GETPLANE. Preserve client/Present ownership in quarantine until an
+  independent physical replacement/disable completion or documented
+  device/driver teardown guarantee.
+- The borrowed `XF86_PDEV_SERVER_FD` path has no DDX close notification;
+  `FreeScreen()`/entity refcount reaching zero is not proof of kernel file
+  release. Quarantine must be process/device lifetime or use an explicit
+  owner notification contract.
+
+Three lifetimes are now explicit: DRM file/event recipient, physical KMS
+transition, and client/X pixmap ownership. No Xserver source, Present wire
+ABI, driver-facing ABI or HDR extension ABI was changed.
