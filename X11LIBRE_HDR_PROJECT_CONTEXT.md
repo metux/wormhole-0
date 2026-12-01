@@ -1109,3 +1109,27 @@ ownership; preserve accepted submissions across generations; confirm disable/
 replacement before release; quarantine possibly active resources until DRM-fd
 teardown on unrecoverable event loss. This is design work only. No Xserver
 source, Present ABI, driver ABI or HDR extension ABI was changed.
+
+
+## 2026-12-01 — Modesetting object lifetime refinement (§30.56)
+
+A further source trace resolved part of the queue-generation ownership question:
+
+- `xf86CrtcCloseScreen()` clears only the generation-owned RandR resource
+  pointers; it does not destroy `xf86Crtc` or its driver-private state.
+- Modesetting `CloseScreen()` aborts queue work and frees per-generation BOs,
+  but `modesettingRec` and the DRM fd survive until `FreeScreen()`.
+- `FreeScreen()` closes the shared DRM fd only when the entity's final
+  `fd_ref` is dropped. `modesettingEntRec` is allocated in Xorg
+  entity-private storage and shared by heads.
+- Therefore an entity/DRM-fd lifetime owner is a better candidate for accepted
+  physical pageflip records than a Screen or one head's `modesettingRec`.
+  Such records must not retain `ScreenPtr`, RandR resource pointers, or
+  `ScrnInfoPtr`/`xf86CrtcPtr` from a head that may be freed while another
+  head keeps the fd alive. Preserve per-CRTC ordering using stable CRTC-ID
+  keyed state.
+- Detailed evidence and the non-normative candidate split are in
+  `X11LIBRE_HDR_COLOR_MANAGEMENT_SPEC.md` §30.56 (Wormhole master commit
+  `9509f89d1b9a8d9c3b7614080fc36c62cde8fe5e`).
+
+No Xserver implementation or ABI changes were made.
