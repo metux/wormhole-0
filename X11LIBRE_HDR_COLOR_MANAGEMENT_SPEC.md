@@ -3063,3 +3063,129 @@ framebuffer/plane state and HDR metadata be committed atomically.
 The durable decision is recorded in
 `decisions/2026-12-01--hdr-single-crtc-present-v1.md`. This policy decision
 does not approve a wire ABI, driver-facing ABI change or implementation patch.
+
+
+## 30.51 — Present v1 implementation touchpoints and remaining lifecycle blocker (source audit, 2026-12-01)
+
+This section translates the owner-approved §30.50 policy into a bounded
+implementation plan. It is not an implementation authorization and does not
+freeze the client wire API.
+
+### Verified Present-core control flow
+
+- `Xext/present/present_vblank.c:present_vblank_init()` decides
+  `vblank->flip` from the generic flip checks. A copy request or any failed
+  flip eligibility check leaves it false.
+- `Xext/present/present_scmd.c:present_execute()` waits for acquire/wait
+  fences, then attempts a direct flip when `vblank->flip` is true. If the
+  DDX callback returns FALSE, the core clears the flip state and currently
+  proceeds to `present_execute_copy()`; it may then issue the NULL-pixmap
+  TearFree fake flip. Thus a metadata-bearing request needs two Skip gates:
+  before the copy path when it was never flip-eligible, and immediately after
+  a direct-flip callback rejects it.
+- `Xext/present/present_vblank.c:present_vblank_scrap()` already signals the
+  DRI3 release syncobj or ordinary Present Idle notification, drops the pixmap
+  reference, and clears `vblank->pixmap`. `present_execute_post()` then
+  selects `PresentCompleteModeSkip` when the pixmap is NULL. This is the
+  existing core mechanism to reuse; no new wire completion mode is needed.
+- The Skip gates should run after `present_execute_wait()` has allowed acquire
+  synchronization to complete, and after the vblank has been unlinked from the
+  execution/window queues, but before any call to `present_execute_copy()`,
+  any NULL-pixmap fake flip, or any DDX KMS submission.
+- A successful direct flip follows `present_flip_notify()`, which transfers
+  pixmap/fence ownership from the vblank to screen-private flip state and
+  reports `PresentCompleteModeFlip`. Metadata ownership must have a separate
+  DDX-owned lifetime; the vblank can be destroyed during this callback.
+
+### Verified modesetting active-CRTC control flow
+
+- `hw/xfree86/drivers/video/modesetting/vblank.c:xf86_crtc_on()` defines an
+  active CRTC as `crtc->enabled && dpms_mode == DPMSModeOn`.
+- `present.c:ms_present_check_unflip()` already counts active CRTCs using
+  `xf86_crtc_on()`, but currently accepts any nonzero count. It also checks
+  rotation and format/modifier compatibility across active CRTCs. This
+  eligibility check runs before Present execution and does not distinguish
+  metadata-bearing requests.
+- `present.c:ms_present_flip()` is the synchronous DDX flip callback. Once
+  Present can identify metadata-bearing vblanks through an internal
+  copy-out accessor, this is the right place to reject a non-single-CRTC
+  request before allocating/submitting a pageflip.
+- `pageflip.c:ms_do_pageflip()` later iterates all active CRTCs and submits
+  each independently. For a race-resistant gate, pass an internal
+  `require_single_crtc` flag from the metadata-bearing Present call and
+  re-count immediately before the loop submits any CRTC. Require exactly one
+  active CRTC and require it to be the requested/reference CRTC. Keep DRI2,
+  ordinary Present and unflip callers on the existing unrestricted path.
+- The preflight must happen before the first `queue_flip_on_crtc()` call.
+  A failure after a first submission would reintroduce the partial-fan-out
+  condition this decision is intended to remove.
+
+### Bounded implementation shape
+
+1. Add immutable per-vblank metadata storage internally to Present. Do not
+   extend the driver-facing `present_screen_info` structure. Define an
+   internal copy-out accessor keyed by the server `event_id`; expose only the
+   bounded metadata value, never a borrowed vblank pointer.
+2. Keep the one-shot client/window/Present-serial association in the
+   protocol-facing layer. It must resolve to the immutable metadata before
+   the Present vblank can execute; exact request fields remain a separate
+   protocol decision.
+3. In `present_execute()`, if metadata is attached and `vblank->flip` is
+   false, scrap and post Skip before any copy. If the direct DDX flip callback
+   returns false, do the same immediately rather than falling through to
+   copy/TearFree. Ordinary non-metadata requests retain the current flow.
+4. In `ms_present_flip()`, copy metadata into DDX-owned event/flip state,
+   require atomic modesetting, and reject if the active-CRTC count is not
+   exactly one or the requested CRTC is not that active CRTC.
+5. Carry the metadata through the single-CRTC pageflip state into the same
+   `drmModeAtomicReq` that commits the framebuffer/plane. For a clone
+   configuration, include every attached connector's HDR metadata property
+   in that same CRTC atomic request and require a common valid value.
+6. Retain the metadata/blob until the corresponding DRM completion or abort
+   path has definitively retired it. Keep ordinary Present/DRI2 pageflip call
+   sites unchanged by defaulting the new internal gate off.
+
+### Additional lifecycle blocker discovered
+
+The current modesetting `ms_present_flip_abort()` callback only frees its
+DDX event object; it does not notify Present core that an already accepted
+flip was aborted. The normal `present_event_notify()` path reports completion
+as a flip, not failure. This means the metadata implementation cannot yet
+claim correct cleanup/Skip semantics for an asynchronous DRM abort merely by
+adding the synchronous rejection gates above.
+
+Before implementation, define a narrowly scoped internal abort handoff from
+modesetting to Present core that:
+- identifies the exact Present event;
+- retires its vblank exactly once;
+- signals the normal Idle/release lifecycle;
+- reports Skip rather than successful Flip when no physical presentation is
+  established;
+- releases metadata and DRM blob ownership without leaving stale HDR
+  signaling; and
+- is safe if teardown/cancellation has already retired the event.
+
+Do not reuse `present_event_notify()` as an abort signal without extending its
+semantics explicitly. Audit the existing abort/teardown ordering and add
+regressions for both synchronous submission failure and asynchronous abort.
+
+### Required focused tests
+
+- Metadata-bearing copy request and flip-ineligible request: Skip/Idle after
+  acquire synchronization, with no copy, fake flip or KMS submission.
+- Metadata-bearing direct flip rejected by the DDX: Skip/Idle and no copy
+  fallback.
+- One active CRTC: atomic framebuffer plus metadata commit succeeds.
+- More than one active CRTC: rejected before the first CRTC submission;
+  inject a second-CRTC topology/configuration and verify no partial queueing.
+- One CRTC with cloned connectors: all attached connector metadata properties
+  are included in the same atomic request and agree.
+- Non-atomic KMS: reject before calling the legacy `drmModePageFlip()` path.
+- Synchronous atomic-commit failure and asynchronous DRM abort: exactly-once
+  Idle/release, Skip semantics, no metadata leak, and no stale effective
+  metadata.
+- Ordinary non-metadata Present, DRI2, copy and TearFree regressions remain
+  unchanged.
+
+No Xserver source, Present wire ABI, driver-facing structure layout or HDR
+extension ABI was changed by this audit.
