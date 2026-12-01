@@ -1415,3 +1415,37 @@ Therefore this is conditional, not a generic guarantee for a hung/broken
 driver. It must replace every plane that can reference the old FB, be handled
 per CRTC, and only release resources after the replacement fence signals.
 See spec §30.69. No source or ABI change.
+
+
+
+## 2026-12-01 — Modesetting FD ownership and event-stream observability (§30.70)
+
+X11Libre/xserver master `ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`
+was inspected in modesetting `driver.c` / `vblank.c` and
+`xf86platformBus.c`.
+
+FD acquisition is not one uniform case:
+- ordinary open / seatd path: DDX-owned descriptor shared among heads via
+  entity `fd_ref`; final `FreeScreen()` closes it, subject to checking
+  whether any duplicate references to the same open file were exported;
+- PCI `drmOpen()`: DDX-owned descriptor closed with `drmClose()`, same
+  duplicate-reference caveat;
+- global `xf86DRMMasterFd`: modesetting uses `dup()`, which shares the
+  same DRM `struct file` and event queue with the external owner. Closing
+  the DDX duplicate does not end the event stream while the original lives;
+- platform `XF86_PDEV_SERVER_FD`: modesetting borrows the descriptor
+  directly, does not duplicate or close it, and has no owner-close callback.
+  `fd_ref == 0` is not a terminal event.
+
+The global `ms_drm_queue` is reinitialized on every ScreenInit despite
+kernel-queued records being retained as aborted entries by close-screen.
+Normal server regeneration keeps the DRM file and ScrnInfo/CRTC objects, so
+the reinit can lose event matches for still-live kernel events. Actual
+Screen deletion with a shared/borrowed FD additionally means queue entries
+must not retain Screen/CRTC pointers beyond object lifetime.
+
+Spec §30.70 proposes an explicit event-stream ownership contract and stable
+per-CRTC ordering state keyed by DRM CRTC ID. A once-per-process queue guard
+alone is insufficient for shared/borrowed FD streams that can outlive
+ScrnInfo/CRTC objects. Physical transition records remain entity/device
+owned and independent from logical callbacks. No Xserver source or ABI change.
