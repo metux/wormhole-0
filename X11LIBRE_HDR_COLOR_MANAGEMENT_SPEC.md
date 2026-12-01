@@ -3772,3 +3772,102 @@ existing queue list into `modesettingEntRec` while leaving its entries'
 
 No Xserver source, Present wire ABI, driver-facing ABI or HDR extension ABI
 was changed by this audit.
+
+
+
+## 30.57 — RMFB semantics and pageflip MSC-ordering constraints (source audit, 2026-12-01)
+
+This follow-up checks the ScreenClose framebuffer-removal path against the
+accepted-pageflip queue model. It is source evidence and a design refinement,
+not implementation authorization.
+
+### Xserver ownership and FB-ID transition
+
+Against `X11Libre/xserver:master` at
+`ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`:
+
+- `drmmode_free_bos()` removes `drmmode->fb_id` with
+  `drmModeRmFB()`, immediately clears the userspace ID, destroys the front
+  GBM BO, and destroys per-CRTC cursor and TearFree BOs. It does not check the
+  RMFB return value.
+- In the ordinary pageflip path, `flipdata->old_fb_id` is assigned the
+  previous `drmmode->fb_id`; the new front BO is imported into a new
+  `drmmode->fb_id`. The normal completion handler removes the old ID only
+  after the final per-CRTC event. The abort handler does not retire it.
+- Therefore ScreenClose's `drmmode->fb_id` and an outstanding flip's
+  `old_fb_id` are different sides of the transition: the former is the newly
+  imported target, while the latter is the prior framebuffer. Removing the
+  current userspace ID during close does not itself reconcile the accepted
+  flip's event record or retire its old framebuffer.
+- The queue allocation records `crtc`, `scrn`, and callback data. A successful
+  `drmmode_crtc_flip()` returns from `queue_flip_on_crtc()` without setting
+  `kernel_queued`; ScreenClose can consequently take the immediate-abort path
+  even after KMS accepted the submission.
+
+### Linux RMFB is not a userspace-observable disable confirmation
+
+Against `torvalds/linux:master` at
+`19cc08c1a6a650f8e54c0461ff198be6448f425d`, in
+`drivers/gpu/drm/drm_framebuffer.c`:
+
+- `drm_mode_rmfb()` removes the FB from the file's userspace lookup list.
+  When references remain, it invokes `drm_framebuffer_remove()` through a
+  work item and flushes that work before returning.
+- For atomic drivers, `drm_framebuffer_remove()` calls
+  `atomic_remove_fb()`, which builds a state clearing planes using that FB
+  (and may retry with CRTC disable on `-EINVAL`) and calls
+  `drm_atomic_commit()`.
+- Crucially, `drm_framebuffer_remove()` is void: a failure from
+  `atomic_remove_fb()` is emitted as a kernel `WARN()` but is not propagated
+  to `drm_mode_rmfb()`. The RMFB ioctl can therefore return success after the
+  internal atomic removal failed.
+- Even when internal removal succeeds, RMFB provides no pageflip event,
+  sequence token, or userspace callback identifying when the display has
+  stopped using that FB. The successful return proves removal of the userspace
+  FB handle, not a DDX-consumable scanout-retirement event.
+
+Consequently, do not use a successful `drmModeRmFB()` return as the proof
+required to release an Xserver-owned Present pixmap or HDR scanout record.
+RMFB remains useful for kernel cleanup, but the DDX needs its own explicit
+accepted-commit/event retirement and error/quarantine policy. Do not infer that
+RMFB always fails to disable scanout; the finding is that its return value is
+not sufficient evidence for the DDX's lifetime decision.
+
+### MSC ordering is part of the shared event queue contract
+
+The same Xserver source audit confirms that:
+
+- `ms_drm_sequence_handler()` locates the queued entry by sequence, converts
+  the event's kernel frame counter through `ms_kernel_msc_to_crtc_msc()`,
+  and then dispatches all expired entries for that CRTC in queue order.
+- The conversion updates `msc_prev` and `msc_high` in
+  `drmmode_crtc_private`; queued-MSC admission also updates
+  `next_msc` there. The queue's `msc` and `kernel_queued` fields participate
+  in selecting the next event.
+- A physical pageflip retirement record cannot simply be moved to an
+  entity-owned list and omitted from the shared event-ordering path. Doing so
+  risks reordering later ordinary vblank/Present events relative to an older
+  accepted pageflip.
+- Stable CRTC ID is necessary but not sufficient: if the entity owns ordering
+  across a head's lifetime, the MSC wrap/conversion and next-MSC state must
+  also have a defined lifetime and owner keyed to that CRTC ID. Ordinary
+  vblank callback dispatch may remain generation-bound, but the ordering
+  placeholder for an accepted physical flip must remain visible until its
+  event is consumed or a separately proven teardown path resolves it.
+
+### Refined implementation constraints
+
+1. Preserve an accepted pageflip's place in per-CRTC event ordering even after
+   its logical Present callback is cancelled.
+2. On event consumption, update physical scanout state and retire the prior
+   frame independently of whether the logical callback remains live.
+3. Treat ScreenClose's RMFB/BO cleanup as a cleanup request, not as the
+   physical-retirement acknowledgement for an accepted pageflip.
+4. Keep any possibly active resources quarantined if neither a corresponding
+   DRM event nor a separately verified disable/teardown outcome is available.
+5. Preserve existing non-metadata vblank, Present, DRI2 and TearFree ordering
+   and callback behavior; do not solve the HDR case by weakening the shared
+   queue's established ordering semantics.
+
+No Xserver source, Present wire ABI, driver-facing ABI or HDR extension ABI
+was changed by this audit.
