@@ -5342,3 +5342,29 @@ This correction supersedes the simpler "one entity, one queue epoch" reading
 of §30.73–30.74. It does not change the per-entity stable-owner conclusion.
 No Xserver source, Present wire ABI, driver-facing ABI or HDR extension ABI
 was changed.
+
+
+
+## 30.76 — Correction: borrowed server FD is already entity-refcounted (2026-12-01)
+
+Correction to one statement in §30.75: the `XF86_PDEV_SERVER_FD` path does
+**not** return early from `ms_get_drm_master_fd()`. It assigns the borrowed
+descriptor, falls through the common success path, and stores it in
+`ms_ent->fd` with `fd_ref = 1`. Additional Screens reuse it and increment
+the entity reference count. On the final `FreeScreen()`, the current code
+intentionally skips closing this borrowed descriptor, then clears
+`ms_ent->fd`. A later Screen attachment can acquire it again from the
+platform device attributes.
+
+The early-return/refcount-underflow defect applies specifically to the
+`xf86DRMMasterFd` duplicate path: it sets `ms->fd_passed` and returns before
+the common `ms_ent->fd/fd_ref` registration.
+
+The borrowed path still needs an explicit ownership kind in the entity
+descriptor record so close policy does not depend on re-reading a platform
+device object during `FreeScreen()`, and so the queue can distinguish
+externally controlled stream lifetime. But its current Screen refcount
+accounting is not the same bug as the passed-FD path.
+
+This section supersedes only the borrowed-FD registration claim in §30.75;
+the event-stream lifetime conclusions remain unchanged.
