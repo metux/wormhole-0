@@ -4401,3 +4401,86 @@ completion event/fence. The DPMS path's ignored commit result is a concrete
 obstacle to trustworthy transition accounting.
 
 No source or ABI change was made.
+
+
+## 30.65 — Synchronous KMS operation return is not a universal retirement token (source audit, 2026-12-01)
+
+Sources inspected: X11Libre/xserver master
+`ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`, Linux DRM source commit
+`19cc08c1a6a650f8e54c0461ff198be6448f425d`.
+
+### Atomic commit semantics
+
+- `drmModeAtomicCommit()` without `DRM_MODE_ATOMIC_NONBLOCK` calls the
+  kernel's blocking `drm_atomic_commit()`, which invokes the driver's
+  `atomic_commit(..., nonblock=false)` callback. This is distinct from the
+  nonblocking pageflip path used by `drmmode_crtc_flip()`.
+- With the generic `drm_atomic_helper_commit()`, the blocking path runs
+  `commit_tail()` inline. The default helper tail programs modeset disables,
+  planes and enables, signals hardware-commit completion, waits for a VBlank
+  on active CRTCs, then cleans up old planes/framebuffers.
+- That wait is `drm_atomic_helper_wait_for_vblanks()`, not
+  `drm_atomic_helper_wait_for_flip_done()`. It skips CRTCs for which
+  `drm_crtc_vblank_get()` fails and logs (but does not propagate) a timeout
+  after one second. Custom drivers may supply their own atomic commit/tail
+  implementation.
+- Therefore, a successful blocking atomic ioctl is evidence that the driver's
+  blocking commit callback returned success, but it is not a portable,
+  unconditional proof that every old framebuffer has passed a hardware
+  scanout-retirement boundary. Do not turn it into such a guarantee without
+  a driver-specific contract or an explicit completion fence.
+- A successful `DRM_MODE_ATOMIC_TEST_ONLY` commit is validation only and
+  never updates the scanout map.
+
+### GETPLANE is state observation, not completion
+
+Linux `drm_mode_getplane()` reads the current DRM software plane state
+(`plane->state->crtc/fb`, or legacy `plane->crtc/fb`). For nonblocking
+atomic commits, the software state is swapped before asynchronous hardware
+commit work runs. Consequently, GETPLANE can report the new FB while the
+old FB may still be physically scanned out. It is suitable for initial
+state discovery and reconciliation when no transition is outstanding, but
+not as a substitute for flip completion.
+
+### Legacy SETPLANE special case in modesetting
+
+In the legacy branch of `drmmode_crtc_flip()`, when source coordinates
+change, Xserver first calls `drmModeSetPlane()` with the *target* FB, then
+calls `drmModePageFlip()` with that same FB. The SETPLANE update is itself
+scanout-changing; the subsequent pageflip event must not be assumed to be the
+first point at which the FB became current. If SETPLANE succeeds and the
+following PAGE_FLIP fails, the target may already have replaced the old FB.
+This path needs explicit transition handling (or restructuring) before a
+per-CRTC tracker can safely infer state from the pageflip event alone.
+
+### Stronger completion evidence
+
+- The DRM UAPI documents per-CRTC `OUT_FENCE_PTR` as a sync-file fence
+  signalled when all framebuffers in that atomic commit for that CRTC have
+  been scanned out. It is backed by the same pending-vblank-event machinery,
+  but gives userspace a pollable FD and is the clearest generic atomic
+  retirement token found in this audit.
+- Use it for atomic transitions where the property exists, including
+  blocking modeset/disable commits if the driver supports it; poll/retain the
+  FD until signalled. It remains optional and does not cover legacy
+  SETCRTC/SETPLANE/PAGE_FLIP ioctls.
+- For atomic devices without OUT_FENCE_PTR and legacy devices, only treat
+  a transition as retired where the actual driver/API path supplies a
+  documented completion guarantee. Otherwise retain/quarantine the old FB
+  ownership rather than guessing from ioctl success or GETPLANE state.
+- The modesetting DPMS path currently discards the return from
+  `drmModeAtomicCommit()`; this must be fixed before any success-based
+  state accounting is attempted there.
+
+### Updated direction
+
+Per-CRTC state needs separate notions of (a) requested/accepted software
+state, (b) physical scanout transition in flight, and (c) confirmed physical
+completion. GETPLANE seeds state only in the absence of an in-flight
+transition. Atomic OUT_FENCE_PTR is the preferred optional completion token;
+existing DRM events remain the shared ordering/MSC mechanism and the legacy
+fallback. Missing or unsupported completion evidence means conservative
+retention, not a synthetic retirement.
+
+No Xserver source, Present wire ABI, driver-facing ABI or HDR extension ABI
+was changed.
