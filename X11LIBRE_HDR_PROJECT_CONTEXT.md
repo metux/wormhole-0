@@ -986,12 +986,16 @@ spec §30.51.
   loop queues any CRTC.
 - Keep the driver-facing `present_screen_info` layout unchanged; use internal
   immutable vblank metadata plus a copy-out accessor. DDX must own its own
-  metadata/blob lifetime through DRM completion/abort.
-- New blocker: current `ms_present_flip_abort()` only frees the DDX event and
-  does not report a failed flip to Present core. Define an exactly-once abort
-  handoff and Skip/Idle cleanup before implementation.
-- No Xserver code or ABI has been changed. Implementation remains gated on
-  review of this lifecycle plan and abort semantics.
+  metadata/blob lifetime through DRM completion.
+- Abort-path refinement: synchronous `ms_do_pageflip()` failure is reported
+  by its FALSE return while Present still owns the vblank; this is the safe
+  future early-Skip point. A later `ms_present_flip_abort()` is only a DDX
+  queue-bookkeeping cancellation and does not prove that KMS did not accept or
+  complete the flip. Do not send Skip/Idle or release scanout resources from
+  that callback until a queue-retirement/reconciliation protocol is designed.
+- Keep generic Present abort behavior unchanged. The updated distinction and
+  required tests are in spec §30.51.
+- No Xserver code or ABI has been changed.
 
 Relevant files: `Xext/present/present_vblank.c`,
 `Xext/present/present_scmd.c`,
