@@ -4191,3 +4191,52 @@ Add regression coverage for at least:
 
 No Xserver source, Present wire ABI, driver-facing ABI or HDR extension ABI
 was changed by this audit.
+
+
+
+## 30.62 — Initial/current scanout FB is per-CRTC and path-dependent (source audit, 2026-12-01)
+
+A follow-up of `drmmode_crtc_get_fb_id()` shows that even before a partial
+pageflip failure, `drmmode->fb_id` is not a universal representation of the
+FB scanned out by every CRTC.
+
+Against `X11Libre/xserver:master` at
+`ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`:
+
+- `drmmode_crtc_get_fb_id()` selects a CRTC's framebuffer from several
+  sources: a PRIME pixmap FB, the shared front FB for reverse PRIME, the
+  TearFree buffer, a rotation FB, or the shared `drmmode->fb_id`.
+- If the selected FB ID is zero, it imports `drmmode->front_bo` and stores
+  the resulting ID in `drmmode->fb_id`.
+- The ordinary `ms_do_pageflip()` path passes the shared
+  `ms->drmmode.fb_id` to each CRTC, but mode-setting and other display paths
+  can select the per-CRTC PRIME/TearFree/rotation FB instead.
+- Consequently a correct current-scanout map must be initialized and updated
+  from the FB actually committed for each CRTC, not seeded from one global
+  `drmmode->fb_id` assumption.
+- The map must also observe every operation that can replace or disable a
+  CRTC's scanout, not just Present pageflips: successful modesets,
+  DPMS/CRTC disable, TearFree flips and relevant PRIME/rotation transitions.
+  Otherwise a non-Present transition can invalidate the retirement decision
+  for an HDR-bearing frame.
+
+### Refined tracking rule
+
+Model per-CRTC scanout as an explicit state updated only by the successful
+commit path that actually programs that CRTC:
+
+`{crtc identity, current fb, pending target fb, transition token, completion state}`.
+
+For asynchronous pageflips, transition completion comes from the matching DRM
+event. For synchronous modesets/disable, use the actual commit result and
+whatever completion guarantee the selected KMS API provides; do not treat a
+request that merely started or a userspace FB-handle removal as equivalent.
+Unknown initial state remains conservative until a successful modeset/query
+establishes it.
+
+This expands §30.61's per-CRTC map requirement: it must be shared by all
+modesetting scanout-changing paths, or those paths must first be serialized
+against HDR/Present and explicitly invalidate/quarantine the affected state.
+
+No Xserver source, Present wire ABI, driver-facing ABI or HDR extension ABI
+was changed by this audit.
