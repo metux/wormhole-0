@@ -1233,3 +1233,17 @@ a separately confirmed disable supersedes it. Regression cases for partial
 success, subsequent catch-up flip, cross-CRTC event ordering, ScreenClose,
 lost events and repeated generations are in spec §30.61. No source or ABI
 change.
+
+
+
+## 2026-12-01 — Per-CRTC initial scanout source refinement (§30.62)
+
+The current scanout map cannot be seeded from `drmmode->fb_id` alone.
+`drmmode_crtc_get_fb_id()` can select a PRIME pixmap FB, reverse-PRIME
+shared front FB, TearFree buffer, rotation FB or shared front FB, depending on
+the CRTC. The ordinary Present pageflip path submits the shared front FB, but
+successful modesets and other paths can program the per-CRTC alternatives.
+The retirement model must observe every scanout-changing operation (modeset,
+disable/DPMS, TearFree and relevant PRIME/rotation transitions) or serialize/
+invalidate state when such a path runs. Unknown initial scanout remains
+conservative. Details in spec §30.62; no source or ABI change.
