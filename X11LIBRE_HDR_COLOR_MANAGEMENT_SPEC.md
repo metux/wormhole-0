@@ -3966,3 +3966,120 @@ Against `X11Libre/xserver:master` at
 
 No Xserver source, Present wire ABI, driver-facing ABI or HDR extension ABI
 was changed by this audit.
+
+
+
+## 30.60 — Screen-generation lifetime and a simpler DRM event dispatcher (source audit, 2026-12-01)
+
+This section corrects and narrows the earlier §30.59 event-context concern.
+It distinguishes DIX ScreenClose/server regeneration from actual ScrnInfo
+deletion and records a simpler candidate architecture. It is not
+implementation authorization.
+
+### The ScreenPtr notifier closure is not proven to dangle on ordinary reset
+
+Against `X11Libre/xserver:master` at
+`ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`:
+
+- `xf86DeleteScreen()` invokes the driver's `FreeScreen()`, clears entity
+  association, and frees `ScrnInfoRec`. Its in-tree call sites are in the
+  pre-server bus/configuration matching path; the examined call path removes
+  screens that have no matching configured Screen section.
+- A normal server-generation reset invokes the DIX/DDX CloseScreen chain but
+  does not invoke `xf86DeleteScreen()` or modesetting `FreeScreen()`.
+  The `ScrnInfoRec`, `modesettingRec`, `xf86Crtc` objects and their
+  driver-private CRTC state therefore remain allocated across that reset.
+  `xf86CrtcCloseScreen()` clears RandR resource pointers only; it does not
+  free the CRTC objects or their driver-private records.
+- The modesetting fd notifier is registered once per shared entity per server
+  generation. Additional heads only increment `fd_wakeup_ref`; the first
+  head's Screen closure is retained until the last head unregisters it.
+  During ordinary reset that Screen/ScrnInfo storage is still alive until
+  the generation close sequence completes. The earlier claim that this
+  closure necessarily becomes a dangling pointer when the first head closes
+  was too strong and is not established by the inspected lifecycle.
+- `SetNotifyFd()` replaces the stored callback/data when called again for
+  the same fd; modesetting avoids that call for additional heads in the same
+  generation. Its `HandleNotifyFd()` simply forwards the stored data to the
+  callback.
+- The per-Screen `drmEventContext` currently contains the same version and
+  same three static callbacks for every modesetting Screen. The callbacks
+  do not use context-specific private data. A process-static event context
+  and a notifier callback that dispatches by fd (with no Screen closure)
+  are therefore a simpler candidate than moving the context into
+  `modesettingEntRec`.
+
+The notifier closure may still deserve removal as cleanup hardening, but it
+must not be described as a demonstrated ordinary-reset UAF. A separate
+runtime path that deletes a Screen after event registration while another
+head retains the fd has not been found in the examined in-tree lifecycle.
+
+### Queue and CRTC state can survive ordinary server regeneration
+
+- `ms_drm_queue` is already a process-static global queue. Its source comment
+  explicitly says entries retain CRTC/Screen references so outstanding
+  kernel events can be dealt with at server regeneration without closing the
+  DRM fd.
+- `ScrnInfoRec`, `modesettingRec`, `xf86Crtc`, and
+  `drmmode_crtc_private_rec` persist over ordinary CloseScreen/server reset.
+  In particular, `ms_kernel_msc_to_crtc_msc()` uses only
+  `crtc->driver_private` to update `msc_prev` and `msc_high`; it does not
+  need the cleared RandR CRTC resource pointer.
+- Therefore, for the ordinary generation-reset problem, it may be possible
+  to retain the existing `xf86CrtcPtr` and per-CRTC MSC conversion state in
+  the global queue. An entity-owned stable-ID map is not yet justified solely
+  to cross a server-generation boundary.
+- The obstacle is instead the payload: `ms_crtc_pageflip` references
+  `ms_flipdata`, which contains `ScreenPtr`, Present event callbacks and
+  logical abort callbacks. `ms_pageflip_abort()` frees those references,
+  and a later physical event must not dereference them.
+- `ms_vblank_screen_init()` currently calls `xorg_list_init(&ms_drm_queue)`
+  for every ScreenInit. Since the queue is process-global, this reinitializes
+  it for every screen and every generation. A retained-physical-record design
+  must initialize it once, not detach records on the next ScreenInit. This
+  must be done with an explicit one-time initialization invariant and tests
+  for multiple screens and repeated server generations.
+- `ms_drm_abort_scrn()` runs at each screen close. Accepted records should
+  have their logical side cancelled exactly once while remaining in the
+  global queue for physical event ordering/retirement. Unaccepted queue
+  requests may still be removed immediately.
+
+### Revised candidate split
+
+For the ordinary server-generation case, prefer the least invasive model:
+
+1. Keep the existing process-global queue and its sequence/MSC ordering.
+2. Keep the existing CRTC pointer and driver-private MSC wrap state while
+   `ScrnInfoRec`/CRTC objects persist across reset.
+3. Initialize the global queue once for process lifetime; never reset it in
+   each ScreenInit.
+4. Split each accepted pageflip's queue payload into:
+   - a physical per-CRTC record containing only data needed to consume the
+     DRM event, preserve queue ordering, and retire FB ownership; and
+   - a logical Present/DRI completion object that can be cancelled/freed at
+     CloseScreen and is never dereferenced by a later physical event.
+5. On event consumption, always run physical retirement; run logical
+   completion only if it remains live. Logical abort must not destroy the
+   physical record.
+6. Treat actual `FreeScreen()`/FD close as a separate terminal boundary.
+   Before relying on it to release any retained state, prove that all
+   records for that file description are either consumed or that the kernel
+   teardown makes client pixmap reuse safe. Borrowed/server-owned FDs still
+   require a separate owner-lifetime policy.
+
+### Remaining open questions
+
+- Confirm every `xf86DeleteScreen()` call site and whether any runtime
+  reconfiguration path can invoke it after modesetting event registration.
+- Determine whether an owned DRM fd close is sufficient for client pixmap
+  reuse when a framebuffer remains active in kernel scanout state; do not
+  equate file-handle closure with a confirmed display disable.
+- Define physical multi-CRTC aggregation: the old FB may be retired only
+  after every CRTC that accepted the new FB has physically completed the
+  transition (or a confirmed teardown/disable supersedes it).
+- Define partial-submit failure, lost-event quarantine, and how the
+  current-scanout FB is represented after `drmmode_free_bos()` clears the
+  userspace `fb_id`.
+
+No Xserver source, Present wire ABI, driver-facing ABI or HDR extension ABI
+was changed by this audit.
