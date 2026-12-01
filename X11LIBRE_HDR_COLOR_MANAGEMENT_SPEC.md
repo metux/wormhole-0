@@ -5224,3 +5224,121 @@ or borrowed server FD, and does not make FD close a scanout-retirement token.
 
 No Xserver source, Present wire ABI, driver-facing ABI or HDR extension ABI
 was changed.
+
+
+
+## 30.75 — Event-stream lifetime must follow FD ownership kind (design correction, 2026-12-01)
+
+The entity-private stable CRTC owner in §30.74 is appropriate, but the
+proposed "last Screen closes the FD, therefore the event epoch ends" rule is
+not valid for all modesetting acquisition paths. The queue/epoch model must
+distinguish descriptor ownership from underlying DRM open-file lifetime.
+
+### Four FD ownership kinds
+
+Track the acquisition kind in `modesettingEntRec`, not only in the
+Screen-private `modesettingRec`:
+
+1. **DDX-opened descriptor** (`open()`, seatd graphics-open):
+   modesetting owns the DRM file and its descriptor. The last Screen
+   reference closes it using the matching close operation. Unless another
+   reference was explicitly exported, this ends that DRM file's event stream.
+2. **PCI/libdrm descriptor** (`drmOpen()`):
+   modesetting owns it and closes it with `drmClose()` at final Screen
+   reference. Apply the same no-exported-reference check.
+3. **Passed global descriptor** (`dup(xf86DRMMasterFd)`):
+   the duplicate and original share one underlying DRM `struct file`.
+   Closing the DDX duplicate does not end the event stream while the original
+   is open. Prefer keeping one duplicate in entity-private storage for the
+   entity/process lifetime, even when its Screen refcount reaches zero. This
+   both preserves the event reader for already accepted events and avoids
+   treating descriptor close as stream termination. Do not close the
+   external original.
+4. **Borrowed `XF86_PDEV_SERVER_FD`**:
+   the platform owner controls the descriptor. Store it in the entity record
+   with borrowed ownership, never close it, and do not infer its final
+   underlying-file release from Screen count or notifier removal. A platform
+   device removal/reprobe creates a new entity identity in the inspected
+   Xorg lifecycle, but an independent owner close without that lifecycle
+   notification remains unobservable.
+
+The current implementation does not register either passed or borrowed
+descriptors in `modesettingEntRec.fd/fd_ref`: the passed path returns before
+the registration at the end of `ms_get_drm_master_fd()`; the borrowed
+platform path also falls through to that registration only for owned opens
+and currently skips it only accidentally because no explicit ownership
+branch exists. This causes incorrect refcounts and, for passed descriptors,
+a duplicate leak. A single explicit entity-owned descriptor record is
+required.
+
+### Event-stream epochs
+
+- A CRTC event-order state is stable for the entity/device instance, but
+  pending DRM event matching belongs to an event stream (underlying DRM
+  `struct file`), not merely to a Screen or integer FD.
+- Passed and borrowed streams can outlive all Screens. Keep the stream owner
+  and event queue state in the entity record; remove/re-add of a Screen on
+  that entity must re-register the notifier and continue consuming old events.
+- For DDX-opened/libdrm-owned streams, final descriptor close ends the stream
+  only when no other references exist. The old stream epoch must be marked
+  ended; its logical event placeholders cannot be allowed to block a new
+  stream's MSC queue. Physical transition ownership must first be detached
+  into the entity/device quarantine model. Do not simply free a queue entry
+  that is still the only owner of an accepted transition.
+- A new open after a closed owned stream is a new event epoch even if it is
+  the same DRM device and reuses the same CRTC IDs. Keep its event matching
+  and per-epoch pending-MSC ordering separate from the old epoch. Stable
+  device-level CRTC identity/scanout ownership can remain entity-owned.
+- For passed-FD duplicates retained in the entity, descriptor lifetime is
+  intentionally longer than Screen references. Its event epoch remains live
+  unless the external underlying file actually ends; the DDX cannot observe
+  that while its own duplicate keeps the file alive.
+- Borrowed-FD final release remains externally controlled. If there is no
+  owner notification, keep event and physical records in process-lifetime
+  quarantine rather than synthesizing stream end.
+
+### Required data model refinement
+
+Separate these objects:
+
+- `modesettingEntRec`: process-lifetime device-instance owner; owns FD
+  kind/descriptor, Screen refcount, notifier registration, per-CRTC stable
+  MSC/scanout state, and the set of event-stream epochs.
+- `ms_drm_event_epoch`: underlying DRM file/event-reader lifetime; contains
+  epoch identity, active/dead status and per-CRTC pending-MSC bookkeeping.
+  Passed/borrowed epochs can remain active at zero Screen refs.
+- `ms_drm_crtc_state`: stable per-entity CRTC ID state (MSC wrap baseline,
+  attached live CRTC pointer, scanout tracking).
+- `ms_drm_queue` entry: sequence, epoch pointer, CRTC-state pointer, and
+  optional logical callback plus independent physical-transition reference.
+  Never retain a Screen/ScrnInfo/xf86Crtc pointer as the owner of accepted
+  event matching.
+- Logical Screen close cancels the logical callback once and detaches the
+  live CRTC scheduling pointer. The accepted event record and physical
+  transition remain independently owned.
+
+The notifier callback remains FD-only and uses a static event context. Its
+registration refcount is Screen-scoped; when the final Screen unregisters,
+set `fd_wakeup_registered` back to zero so a later same-generation hotplug
+reattach actually calls `SetNotifyFd()` again. This is independent of whether
+the underlying event stream/FD is retained.
+
+### Correct implementation order
+
+1. Introduce explicit entity FD ownership kind and correct refcounting for
+   DDX-opened, PCI/libdrm, passed-duplicate and borrowed server descriptors.
+   Retain passed duplicates in the entity owner; never close borrowed FDs.
+2. Add entity-owned per-CRTC state and per-event-stream epoch state.
+3. Move event sequence matching and pending-MSC ordering to the epoch/CRTC
+   records; separate logical callback and physical-transition references.
+4. Make global dispatch queue initialization one-time, notifier callback
+   Screen-independent, and reset notifier registration state when refcount
+   reaches zero.
+5. Add tests for each FD kind at zero/one/multiple Screen refs, same-generation
+   remove/re-add, event arrival after Screen close, and owned-FD close/reopen
+   with unresolved physical transitions.
+
+This correction supersedes the simpler "one entity, one queue epoch" reading
+of §30.73–30.74. It does not change the per-entity stable-owner conclusion.
+No Xserver source, Present wire ABI, driver-facing ABI or HDR extension ABI
+was changed.
