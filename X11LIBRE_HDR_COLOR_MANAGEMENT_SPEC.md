@@ -6086,3 +6086,43 @@ release after modeset/disable. The tests have been added but not built or run.
 
 Latest Xserver branch HEAD:
 a1e86ac79146367a4f5cceea301c63e879fe4e8c (26 ahead / 0 behind master).
+
+
+## 30.90 — Candidate implementation status and outstanding owner gate (2026-12-01)
+
+**Status correction for §§30.86–30.89:** those sections describe code currently
+present on X11Libre/xserver:feature/hdr-color-management; they do not mean
+that the owner has approved the implementation architecture or that §30.84 is
+fully satisfied. The workspace HDR tracker still records the physical
+queue-retirement design as an implementation gate requiring owner approval.
+
+Two differences from the normative §30.84 model remain:
+
+1. The entity-owned pending record is separate from ms_flipdata and survives
+   logical payload abort, but the DRM event callback still receives a sequence
+   and resolves the physical record through the global ms_drm_queue entry's
+   q->physical pointer. Accepted queue entries are retained across server
+   generations, so the current path works with that retention rule; it is not
+   yet independent of the queue list being reset or an entry being lost. The
+   fully independent event-cookie/ledger lookup described by §30.84 remains
+   outstanding.
+2. Current scanout is checked by live drmModeGetCrtc() and
+   drmModeGetPlane() queries during each sweep. No separate per-CRTC
+   current-scanout table is maintained/updated by physical completion as
+   described in §30.84. This may be a simpler authoritative source of truth,
+   but treating it as a replacement for the specified state is an owner
+   decision, not an assumed equivalence.
+
+The FB-ID-only ownership boundary follows §30.84's explicit instruction not to
+retain a gbm_bo past its gbm_device lifetime. Pageflip logical state tests
+have been added but not built or run; no physical VKMS/hardware integration
+test exists yet.
+
+Keep this work as a candidate on feature/hdr-color-management. Do not merge
+it to master or represent it as an approved/final implementation until the
+owner confirms whether to:
+- retain the live-plane-query approach or add the per-CRTC current-scanout
+  state; and
+- complete the physical event lookup independently of ms_drm_queue.
+
+Current candidate branch HEAD: a1e86ac79146367a4f5cceea301c63e879fe4e8c.

@@ -1874,3 +1874,25 @@ Tests were added but not built or run.
 Latest Xserver branch HEAD:
 a1e86ac79146367a4f5cceea301c63e879fe4e8c (26 ahead / 0 behind master).
 GitHub status/workflow queries are empty.
+
+
+### 2026-12-01 — Candidate implementation gate (§30.90)
+
+Correction: §§30.86–30.89 record candidate code on
+X11Libre/xserver:feature/hdr-color-management, not an owner-approved or
+complete implementation of §30.84.
+
+The current entity pending record survives logical aborts, but event lookup
+still depends on the global ms_drm_queue entry and its q->physical pointer.
+Accepted queue entries are retained across server generations, so this is a
+working bridge, not full independence from queue-list reset/loss. Also,
+current scanout is obtained through live DRM CRTC/plane queries; no separate
+per-CRTC current-scanout table is maintained and updated by physical events.
+
+The FB-ID-only ownership model follows §30.84's warning not to retain GBM BO
+pointers beyond the GBM device lifetime. Unit tests for logical pageflip state
+exist but are unbuilt/unrun; no physical VKMS/hardware integration test exists.
+
+Keep the branch as a candidate. Owner confirmation is required for the
+live-query versus per-CRTC state choice and for completing event lookup
+independently of ms_drm_queue before calling the design complete or merging.
