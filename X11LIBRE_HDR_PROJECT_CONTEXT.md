@@ -1668,3 +1668,27 @@ This does not yet remove `xf86CrtcPtr` from queue entries or introduce
 reference-counted entity-owned CRTC state. No local build/test; no CI status
 records. HDR branch is 5 ahead / 0 behind master. PR #4240 untouched.
 See normative spec §30.81.
+
+
+
+## 2026-12-01 — Entity event epochs and stale sequence retirement (§30.82)
+
+Implemented on `X11Libre/xserver:feature/hdr-color-management`:
+
+- `81e2d6f648485842ae445767e808367343e0ce41` adds per-entity 64-bit
+  event epochs captured by queue records, scopes abort/MSC/drain operations
+  to entity+epoch, consumes late old-epoch events without touching their CRTC,
+  and avoids sequence reuse while any queue record still owns that value.
+- `0c5e6b7b1411cff7707d47864c3aa20f6cfc5dc4` resets each CRTC's
+  `next_msc` marker on ScreenInit so a new event epoch cannot coalesce into
+  an old pending kernel event.
+
+The epoch advances when the last Screen on the entity detaches. Passed and
+borrowed descriptors may keep the underlying event stream alive; late events
+are consumed through the new notifier and old-epoch records are discarded
+without dereferencing their CRTC pointer.
+
+Current-epoch queue records still hold `xf86CrtcPtr`; this is not yet a
+stable reference-counted CRTC owner or physical scanout retirement solution.
+No local build/test; no CI status records. HDR branch is 7 ahead / 0 behind
+master. PR #4240 untouched. See normative spec §30.82.
