@@ -4240,3 +4240,91 @@ against HDR/Present and explicitly invalidate/quarantine the affected state.
 
 No Xserver source, Present wire ABI, driver-facing ABI or HDR extension ABI
 was changed by this audit.
+
+
+## 30.63 — Initial primary-plane scanout query and atomic OUT_FENCE_PTR (source audit, 2026-12-01)
+
+This audit checks two possible inputs to the per-CRTC physical-retirement model.
+It is design evidence, not implementation authorization.
+
+### Initial scanout can be queried from the primary plane
+
+Linux DRM's GETPLANE UAPI returns both the plane's current `crtc_id` and
+current `fb_id`. The kernel implementation reads these from the current
+atomic plane state (or the legacy plane fields when no atomic state exists).
+The existing modesetting driver already enumerates planes with
+`drmModeGetPlane()` in `drmmode_crtc_create_planes()`, classifies primary
+planes, prefers one already attached to the CRTC being initialized, and
+retains its selected plane ID.
+
+Consequences for a future scanout map:
+
+- At initial discovery, query the selected primary plane's current state and
+  seed that CRTC's current FB only when the returned `crtc_id` equals the
+  target CRTC ID. A compatible fallback plane selected while no plane is
+  currently attached is not evidence of current scanout; keep the state
+  unknown in that case.
+- Do not infer the current FB from `drmmode->fb_id` or
+  `drmModeGetCrtc()->buffer_id`.
+- Treat `fb_id == 0` as no framebuffer attached to that plane, not as a
+  successful disable confirmation for other planes or the CRTC.
+- This is a point-in-time baseline. All later successful modesets, plane
+  changes, disables and pageflips must update/invalidate the map, and
+  in-flight commits must be reconciled before using the snapshot.
+- The driver currently frees the selected `drmModePlane` after retaining
+  `plane_id`; it does not preserve the returned `fb_id` as scanout state.
+
+References: Linux DRM UAPI `struct drm_mode_get_plane` documents
+`crtc_id` as the current CRTC and `fb_id` as the current FB:
+https://docs.kernel.org/6.11/gpu/drm-uapi.html
+The kernel GETPLANE implementation reads those fields from current plane
+state:
+https://github.com/torvalds/linux/blob/master/drivers/gpu/drm/drm_plane.c
+
+### Atomic OUT_FENCE_PTR is an alternative per-CRTC flip-completion signal
+
+The DRM KMS documentation specifies the optional CRTC `OUT_FENCE_PTR`
+property. On a successful real atomic commit, userspace receives a sync-file
+FD; its fence signals when all framebuffers included in that commit for that
+CRTC have been scanned out. The documentation states that this is represented
+internally by the same `drm_pending_vblank_event` mechanism used for normal
+DRM flip events. The atomic commit `flip_done` completion is signalled at the
+same time as the DRM event or out-fence.
+
+Implications:
+
+- OUT_FENCE_PTR is not a stronger hardware-completion guarantee than the
+  matching pageflip event. It is an alternate handle for the same per-CRTC
+  flip-completion boundary.
+- It may still be useful as an independently pollable physical-retirement
+  token: the sync-file FD can be owned by the physical record rather than
+  relying exclusively on a Screen/Present callback payload. Its FD ownership,
+  poll integration, error handling and close-generation lifetime would need
+  explicit design.
+- The property is optional and per CRTC. Probe it by name and use only when
+  present; retain the existing DRM-event path as fallback. It applies only to
+  atomic commits, not the legacy `drmModePageFlip()` path.
+- A successful nonblocking atomic commit return still means accepted, not
+  completed. An out-fence FD must not be treated as signalled at submission.
+  Failed or TEST_ONLY commits do not provide a usable completion fence.
+- A fence does not identify which old FB is current, solve partial multi-CRTC
+  submission, or replace per-CRTC current-FB accounting. It only supplies the
+  completion signal for that CRTC's accepted commit.
+
+References: Linux DRM KMS documentation, Explicit Fencing Properties and
+`drm_crtc_commit.flip_done`:
+https://www.kernel.org/doc/html/next/gpu/drm-kms.html
+https://kernel.org/doc/html/v6.9/gpu/drm-kms.html
+
+### Updated candidate direction
+
+Use GETPLANE as the initial per-CRTC primary-plane baseline where it yields an
+unambiguous attached FB. Keep the existing pageflip event as the canonical
+ordering/MSC notification path. Evaluate OUT_FENCE_PTR as an optional
+generation-independent retirement token for accepted atomic submissions,
+not as a replacement for the shared event queue or current-scanout map.
+Legacy pageflips and drivers without OUT_FENCE_PTR continue to require event
+retirement and conservative quarantine on unrecoverable event loss.
+
+No Xserver source, Present wire ABI, driver-facing ABI or HDR extension ABI
+was changed by this audit.
