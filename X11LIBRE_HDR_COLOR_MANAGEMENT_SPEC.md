@@ -248,7 +248,7 @@ Malformed/short EDID and missing CTA blocks must be ordinary negative test cases
 
 Output colorspace, bit depth and HDR enablement are selected per output only when both sink and DRM driver support the requested mode. RandR must expose the appropriate capability/configuration model and handle hotplug, mode changes and rollback.
 
-**OPEN — owner decision:** Define the RandR API/property model and policy for selecting output colorspace, bit depth, EOTF and HDR mode.
+**Owner-approved API direction (2026-11-30):** color-specific output configuration uses typed, versioned requests in the Xlibre Color Management extension. Do not use generic RandR output-property writes or expose raw DRM property IDs. RandR remains responsible for output identity, geometry and mode timings; it may expose read-only discovered capabilities and effective committed color state. The conceptual operations are capability query, configuration readback and typed configuration transaction; these are descriptive roles, not wire names or ABI. The backend validates and commits the complete color-specific state atomically, publishing it as committed only after success and retaining the previous valid state on failure. Exact fields, enums, units, versioning, errors, authorization and transaction-generation semantics remain open. See decisions/2026-11-30--hdr-versioned-output-configuration-api.md.
 
 ### 9.3 Final-frame metadata
 
@@ -2578,9 +2578,12 @@ legacy Present wire ABI. Test normal page flips, queued flips, multi-CRTC
 extended desktop, clone outputs, TearFree real/fake flips, unflip, DPMS and
 hotplug. Verify DRM blob lifetime across nonblocking commits and abort paths.
 
-The owner decision gate in §§9.2–9.3 and §30.39 remains open. No Xserver source
-code, RandR property ABI, Present wire ABI or HDR extension wire ABI was
-changed by this audit.
+The owner has since approved the output-configuration API direction and
+final-frame metadata authority (see decisions/2026-11-30--hdr-versioned-output-configuration-api.md,
+decisions/2026-12-01--hdr-final-frame-metadata-authority.md and §30.45).
+The exact request ABI, metadata/frame token association and mixed SDR/HDR
+aggregation policy remain open. No Xserver source code, RandR property ABI,
+Present wire ABI or HDR extension wire ABI was changed by this audit.
 
 
 
