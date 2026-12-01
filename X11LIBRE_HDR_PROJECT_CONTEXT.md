@@ -1031,3 +1031,28 @@ A further source audit against Xserver master `ecdf3f47c4ebdeb9d0430ec3259383fdd
 - Candidate design and required tests are in spec §30.52. No code change or implementation authorization has been made.
 
 The next blocker is to design the physical KMS submission/current-scanout lifetime independently of the logical Present event lifetime, including bounded handling of screen generation, device loss and missing DRM events.
+
+
+## 2026-12-01 — DRM atomic-state reference ownership refinement
+
+Wormhole spec §30.53 records a source audit against Linux master
+`19cc08c1a6a650f8e54c0461ff198be6448f425d`:
+
+- Generic DRM connector atomic handling for `HDR_OUTPUT_METADATA` takes a
+  reference to the blob in connector state. Destroying the userspace blob ID
+  after a successful commit does not clear metadata still referenced by active
+  KMS state.
+- Plane state takes a framebuffer reference. Atomic state keeps the active
+  framebuffer and metadata alive until replaced/cleared through later atomic
+  state transitions.
+- A successful nonblocking commit return means accepted, not scanout complete;
+  DRM distinguishes hardware-programming completion from flip completion.
+- Kernel FB/blob references are distinct from Xserver Present/client ownership.
+  The client must not receive Idle/release while its pixmap may still be scanned
+  out. The flip event makes the new frame current; a later confirmed replacement
+  retires it for reuse.
+
+This narrows the userspace lifetime requirement: the DDX need not necessarily
+retain the blob ID for the entire scanout interval, but it must track effective
+metadata where needed and preserve Present pixmap ownership until safe reuse.
+The accepted-event queue retirement blocker remains. No Xserver code/ABI change.
