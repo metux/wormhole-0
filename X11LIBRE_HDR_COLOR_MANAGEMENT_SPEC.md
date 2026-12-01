@@ -5576,3 +5576,38 @@ Required follow-up tests: two entities with independent pending events while
 draining one; two screens sharing one entity; first screen closes while
 another remains; final screen closes and a screen is re-added in the same
 generation; server-generation reset with aborted kernel-queued records.
+
+
+
+## 30.81 — Late event after RandR Screen close (2026-12-01)
+
+A direct inspection of `hw/xfree86/modes/xf86Crtc.c` establishes a
+specific late-event hazard: `xf86CrtcCloseScreen()` clears every
+`xf86CrtcPtr->randr_crtc` before the remainder of Screen close completes.
+The modesetting close path has already called `ms_vblank_close_screen()`,
+which marks kernel-queued records aborted but deliberately leaves those
+records until their kernel event arrives.
+
+The late event path still uses the CRTC object and its driver-private MSC
+state to retire those records. That state is not freed by
+`xf86CrtcDestroy()` in the current modesetting driver destroy callback;
+however, re-arming through `ms_queue_vblank_internal()` dereferences
+`crtc->randr_crtc->pScreen`. That pointer is null after
+`xf86CrtcCloseScreen()`.
+
+A guard was added after queue retirement and MSC scheduling-state update:
+if `crtc->randr_crtc` is null, the handler returns without re-arming. This
+preserves late-event consumption while preventing a new wait from being
+queued against a detached RandR CRTC.
+
+Implementation commit:
+`39decf0285312c262fd23e7ab3dbd4042033fe03`.
+
+This is a targeted safety guard, not a complete stable-CRTC-state
+implementation. Queue records still retain `xf86CrtcPtr`; a future change
+that frees driver-private state or destroys a CRTC with pending events must
+use an independently reference-counted entity-owned CRTC record.
+
+Verification: commit diff reviewed; GitHub returned no CI status records or
+PR-triggered workflow runs. No local build/runtime test is claimed.
+Branch is 5 commits ahead / 0 behind master; PR #4240 remains untouched.
