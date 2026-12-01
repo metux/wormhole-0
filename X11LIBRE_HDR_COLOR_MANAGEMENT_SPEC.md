@@ -3442,3 +3442,104 @@ references.
 
 This refines the candidate model in §30.52; it does not eliminate the need for
 a DDX event-retirement state machine. No Xserver code or ABI change was made.
+
+
+## 30.54 — Candidate v1 static final-frame metadata value (proposal, 2026-12-01)
+
+**Status: technical proposal for owner review. No metadata field schema or wire
+encoding is approved by this section.**
+
+The one-shot association direction in §30.46 is approved. The next protocol
+design task is to define the bounded static metadata value carried by that
+request. A conservative candidate is to support only the CTA-861 static
+metadata Type 1 payload that maps to DRM/KMS `HDR_OUTPUT_METADATA`, without
+exposing the Linux DRM structure or its ABI directly to clients.
+
+### Candidate semantic fields
+
+The v1 value would contain:
+
+- EOTF: traditional SDR gamma, traditional HDR gamma, SMPTE ST 2084 (PQ), or
+  BT.2100 HLG.
+- Static metadata descriptor: Type 1 only in v1.
+- Mastering-display RGB primaries: three CIE 1931 xy coordinate pairs.
+- Mastering-display white point: one CIE 1931 xy coordinate pair.
+- Maximum mastering-display luminance.
+- Minimum mastering-display luminance.
+- Maximum Content Light Level (MaxCLL).
+- Maximum Frame-Average Light Level (MaxFALL).
+
+These describe the mastering/content metadata for the complete final composed
+frame. They are not sink capabilities, selected output primaries, source-window
+metadata or per-window metadata.
+
+### Candidate numeric representation
+
+To avoid floating-point wire values, NaN handling and unnecessary conversion
+rounding, use unsigned fixed-point fields with semantics matching the current
+DRM UAPI `struct hdr_metadata_infoframe`:
+
+| Field | Candidate representation |
+|---|---|
+| Each CIE 1931 x/y coordinate | CARD16, units of 1/50000 (0xC350 = 1.0) |
+| Maximum mastering luminance | CARD16, cd/m² |
+| Minimum mastering luminance | CARD16, 0.0001 cd/m² |
+| MaxCLL | CARD16, cd/m² |
+| MaxFALL | CARD16, cd/m² |
+| EOTF | Extension-defined enum, not raw DRM numeric constants |
+| Metadata descriptor | Extension-defined enum; Type 1 only in v1 |
+
+The mapping is grounded in Linux UAPI
+`include/uapi/drm/drm_mode.h` at
+`torvalds/linux:master` `19cc08c1a6a650f8e54c0461ff198be6448f425d`.
+The X extension must define its own stable field order, enum values, validation
+and wire encoding; it must not copy `struct hdr_metadata_infoframe` or
+`struct hdr_output_metadata` as a public ABI.
+
+### Validation questions still open
+
+Before freezing the value schema, decide:
+- Whether zero values mean “unspecified” for mastering luminance, MaxCLL and
+  MaxFALL, and how the protocol distinguishes unknown from a measured zero.
+- Whether mastering chromaticities must be within [0, 1] and whether additional
+  physical/consistency checks are required.
+- Whether minimum mastering luminance must be less than or equal to maximum
+  mastering luminance, and whether MaxFALL must be less than or equal to
+  MaxCLL. Do not impose cross-field constraints without confirming the CTA
+  semantics and real-world content.
+- Whether the metadata EOTF must exactly match the persistent output
+  configuration EOTF (recommended: yes; reject mismatch before KMS submission).
+- How output configuration changes between companion request and matching
+  Present are detected. A configuration-generation token may be needed so
+  metadata cannot be consumed against a different output mode/EOTF generation.
+- Whether Type 1 is the only supported static descriptor for the whole v1
+  extension version (recommended: yes).
+
+The extension should reject unsupported descriptor/EOTF values and malformed
+or out-of-range values before arming pending state. Dynamic metadata remains
+out of v1.
+
+### Why this candidate is conservative
+
+- It represents the standard static metadata already understood by DRM/KMS
+  and HDMI InfoFrame paths.
+- It is fixed-size and bounded; no variable-length arrays, nested TLVs or
+  client-provided DRM property IDs are needed.
+- It is independent of the Linux structure layout and can remain stable if
+  internal kernel structures evolve.
+- It allows the server to construct the DRM metadata blob from validated
+  extension-owned fields and commit it with the matching framebuffer.
+
+### Required tests once approved
+
+- Every supported EOTF and the single Type 1 descriptor; reject reserved values.
+- Boundary chromaticity and luminance values; reject out-of-range coordinates.
+- Zero/unspecified semantics and every approved cross-field validation rule.
+- EOTF mismatch against the committed output configuration.
+- Output configuration generation change between companion request and
+  Present consumption.
+- Both client byte orders and exact fixed request-size validation.
+- Round-trip mapping to/from the DRM UAPI representation without loss.
+
+No wire ABI, metadata encoding, Xserver source or KMS behavior is changed by
+this proposal.
