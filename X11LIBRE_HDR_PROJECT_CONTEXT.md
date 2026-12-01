@@ -900,7 +900,7 @@ Against Xserver master `ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`, Present/modes
 - `ms_do_pageflip()` fans one shared framebuffer out as separate commits to each enabled CRTC. If a later CRTC submission fails, earlier submitted commits are not cancelled; the DDX returns FALSE to Present, which then takes its copy fallback. The successful subset can still complete through the shared flip reference counter. If the reference CRTC failed but another CRTC succeeded, the reference timestamp remains zero.
 - Therefore current multi-CRTC fan-out is not all-or-nothing. A metadata-bearing path must not enter an untagged copy fallback after any physical commit was already submitted.
 - Existing TearFree fake-flip and abort/fallback behavior remains a separate blocker. Non-atomic KMS uses `drmModePageFlip()` and cannot atomically attach connector metadata.
-- Detailed verified evidence, policy alternatives and required failure-injection tests are recorded in `X11LIBRE_HDR_COLOR_MANAGEMENT_SPEC.md` §30.45 (Wormhole master commit `acd103647163124b9968b403e9fbd1f35f34581f`).
+- Detailed verified evidence, policy alternatives and required failure-injection tests are recorded in X11LIBRE_HDR_COLOR_MANAGEMENT_SPEC.md §§30.47–30.49. The owner-approved output API and final-frame metadata decisions are in §§9.2–9.3 and §30.45.
 
 ### Remaining owner decision
 
@@ -910,3 +910,33 @@ Multi-CRTC metadata-bearing Present policy remains open:
 3. One DRM atomic request spanning all relevant CRTCs/connectors: all-or-nothing where supported, but requires substantial page-flip/event/TearFree refactoring and validation.
 
 The conservative recommendation is option 1 for the first implementation unless the owner explicitly selects the additional complexity of option 2 or 3. This is not yet an owner decision. No code change is authorized by this audit.
+
+## 2026-12-01 — Owner decisions migrated to Wormhole master
+
+The user clarified that Wormhole is the shared project noticeboard, not a PR workflow. The previously opened Wormhole PRs #4 and #5 were therefore closed without merging after their decision content was migrated directly to metux/wormhole-0:master. No Wormhole branches/PRs should be created for future design updates.
+
+### Durable decisions now on master
+
+- decisions/2026-11-30--hdr-versioned-output-configuration-api.md: color-specific per-output configuration uses typed, versioned Color Management requests. RandR remains responsible for output identity, geometry and mode timings and may expose read-only capabilities/effective committed state. No generic RandR property writes or raw DRM property IDs. Atomic commit, publish-on-success and rollback to the prior valid state are required. Exact wire fields and semantics remain open.
+- decisions/2026-12-01--hdr-final-frame-metadata-authority.md: when a compositor explicitly negotiates the color-managed handoff, it supplies final composed-frame metadata; Xserver validates and atomically binds it to the physical KMS presentation. Without that contract, Xserver supplies metadata only if its own output path can determine final-frame semantics; otherwise use safe non-HDR signaling. Dynamic metadata is deferred from v1.
+- The normative spec now records these in §§9.2–9.3 and §30.45. §30.46 is the one-shot Present companion-request proposal; §30.47 records the Present callback/TearFree audit; §30.48 is the conservative fail-closed v1 candidate; §30.49 records the more detailed multi-CRTC partial-submit/refcount/copy-fallback behavior.
+- Mixed SDR/HDR aggregation, exact request ABI, compositor authorization and the multi-CRTC partial-failure policy remain open. No implementation is authorized by these design decisions.
+
+### Wormhole / workspace commits
+
+- Wormhole master contains the decisions and updated spec; current master head at this checkpoint: 37f4624235835a96ea56d58c34962a0fef1eb3f8.
+- Workspace HDR tracker was refreshed on X11Libre/mpbt-workspace:mtx/agent-config; its current head should be rechecked before future edits.
+
+### Go testbed synchronization
+
+- go-x11proto PR #13 is merged at b4fce22c163fc90ed651d52960d13ac94626903a.
+- PR #12 remains Draft/open. Its documentation was updated at 2d526d10069189c1d13c32c2efc922d6ebf70f67 to cite the Wormhole master decisions and §§30.47–30.49; its PR body was also corrected. The branch is still based on the previous master af7e568c1df0828f8198f743a50657642119bbc3, one commit behind current master b4fce22c163fc90ed651d52960d13ac94626903a. Run #408 passed only the previous head e341f0e...; the updated head needs fresh CI and rebase before review/merge.
+
+### Next owner decision
+
+Select the v1 multi-CRTC policy before Present/KMS implementation:
+1. restrict metadata-bearing Present to one active CRTC;
+2. define independent per-CRTC outcomes, with explicit partial-success and reference-timestamp semantics; or
+3. refactor to one atomic DRM request spanning the relevant CRTCs/connectors.
+
+Recommendation remains option 1 for the first implementation unless the owner explicitly prefers the complexity of option 2 or 3. This is not yet an owner decision.
