@@ -4328,3 +4328,76 @@ retirement and conservative quarantine on unrecoverable event loss.
 
 No Xserver source, Present wire ABI, driver-facing ABI or HDR extension ABI
 was changed by this audit.
+
+
+## 30.64 — Modesetting scanout-changing call-site inventory (source audit, 2026-12-01)
+
+Against X11Libre/xserver master `ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`,
+the modesetting DDX has several independent ways to change the primary
+scanout FB. This inventory is needed before adding per-CRTC current-FB state.
+
+### FB selection
+
+`drmmode_crtc_get_fb_id()` selects, in priority order:
+
+1. a per-CRTC PRIME pixmap FB (or shared FB in reverse-PRIME mode);
+2. the active TearFree back buffer;
+3. a rotation FB;
+4. the shared `drmmode->fb_id`.
+
+If the selected FB ID is zero, it imports `front_bo` and uses the resulting
+shared FB ID. Therefore every modeset/flip caller must record the FB actually
+selected for that CRTC, not a global front-FB assumption.
+
+### Operations that change scanout
+
+- `drmmode_crtc_set_mode()`: atomic path submits a blocking atomic request
+  containing the target CRTC's ACTIVE/MODE_ID and primary-plane FB_ID, and
+  may also disable other CRTCs whose outputs are orphaned by the reassignment.
+  Legacy path uses blocking `drmModeSetCrtc()`. A successful non-test commit
+  is a synchronous transition boundary for every CRTC changed by that request;
+  failed/test-only requests must not update scanout state.
+- `drmmode_set_dpms()`: builds one atomic request spanning all CRTCs and
+  unassigned connectors, and may program a selected FB when reactivating a
+  CRTC that needs a modeset. Important: it currently calls
+  `drmModeAtomicCommit()` without assigning/checking its return value, then
+  updates DIX DPMS state regardless. A scanout tracker cannot treat this path
+  as a confirmed transition until error handling is corrected or the actual
+  result is otherwise represented.
+- `drmmode_output_disable()` and `drmmode_crtc_disable()`: blocking atomic
+  requests can detach a connector and/or disable a CRTC. Track the affected
+  CRTC only after successful commit.
+- `drmmode_crtc_flip()`: atomic path submits a nonblocking primary-plane FB
+  change for one CRTC and returns acceptance; its matching event (or optional
+  OUT_FENCE_PTR) is the completion boundary. Legacy path submits
+  `drmModePageFlip()`; when source coordinates differ it first issues
+  `drmModeSetPlane()` with the target FB, which is itself a scanout-changing
+  operation and must not be hidden inside a later pageflip assumption.
+- `drmmode_SharedPixmapFlip()`: submits `drmModePageFlip()` directly rather
+  than using `drmmode_crtc_flip()`. It allocates a DRM queue sequence, but its
+  physical submission and abort lifetime must be included in the same model.
+- TearFree's actual KMS transition is `ms_do_tearfree_flip()`, which reaches
+  `drmmode_crtc_flip()`; the separate `ms_tearfree_dri_flip()` records DRI
+  notification against a TearFree flip and is not itself a KMS submission.
+- `drmmode_set_mode_major()` drives mode, rotation and CRTC FB selection
+  through `drmmode_crtc_set_mode()`; PRIME/rotation/TearFree state therefore
+  changes the FB supplied to the common KMS operations above.
+
+The source search found no other direct `drmModeAtomicCommit()`,
+`drmModeSetCrtc()`, `drmModeSetPlane()` or `drmModePageFlip()` call sites
+in the Xorg modesetting DDX files audited. The separate kdrive modesetting
+backend has its own `drmModeSetCrtc()` use and is outside this Xorg DDX
+retirement path.
+
+### Design consequence
+
+A tracker updated only from `ms_do_pageflip()` is incomplete. The likely
+integration points are the common CRTC operations plus explicit handling for
+the direct shared-PRIME pageflip path. Atomic requests affecting multiple
+CRTCs must report every changed CRTC/FB transition, including implicit
+orphan-CRTC disables. Blocking modesets/disable operations may establish
+completion after successful return; nonblocking flips require their per-CRTC
+completion event/fence. The DPMS path's ignored commit result is a concrete
+obstacle to trustworthy transition accounting.
+
+No source or ABI change was made.
