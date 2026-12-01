@@ -1629,3 +1629,23 @@ ahead / 0 behind master at the previously verified base
 `4505b0020b0dae4f2debd63ed2305fdf252cdae8`. No current CI status was
 returned for that commit, so do not claim a green build. PR #4240 remains
 separate and untouched.
+
+
+
+## 2026-12-01 — Entity-scoped event queue implementation (§30.80)
+
+Implemented on `X11Libre/xserver:feature/hdr-color-management`:
+`8150c9f8c85cd89aef0d492e7143cc56ca52cdef`.
+
+- Queue initialization is once per server generation, not once per Screen.
+- Queue records retain their owning entity; drain checks only that entity.
+- DRM event context and notifier callback data are entity-owned, so the
+  callback no longer dereferences the first Screen that registered it.
+- Last-screen notifier removal clears the generation marker, allowing a
+  same-generation Screen re-add to register again.
+
+The raw `xf86CrtcPtr` in queue entries and screen-local MSC state remain.
+Physical retirement and stable CRTC lifetime are not implemented yet.
+No local build/test was run; GitHub returned no status records for the new
+commit. Branch is 4 ahead / 0 behind master. PR #4240 remains untouched.
+See normative spec §30.80.
