@@ -405,7 +405,7 @@ Stages may be split into independently reviewable patches. Do not revive the sta
 | D-08 | Output API | Owner-approved typed, versioned Color Management requests; RandR remains mode/geometry plus read-only capability/effective-state visibility | Define exact fields, enums, units, versioning, errors, authorization and transaction generations |
 | D-09 | Mixed-content output metadata | Must describe final composed frame | Define metadata aggregation / output policy |
 | D-10 | ICC support | Possible immutable profile object | Decide whether required for first version or deferred |
-| D-11 | Dynamic HDR metadata | Associate with frame/Present if supported | Decide supported metadata types and protocol representation |
+| D-11 | Dynamic HDR metadata | Deferred from v1 by owner decision; static final-frame metadata only in v1 | Revisit only after immutable frame association and end-to-end synchronization are specified and tested |
 | D-12 | Direct scanout | Must not bypass source transform | Define transformed-buffer scanout eligibility and fallback |
 
 ## 16. Current code investigation notes (2026-11-26)
