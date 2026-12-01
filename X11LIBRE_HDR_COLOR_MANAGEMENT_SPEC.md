@@ -3709,3 +3709,66 @@ Present state. This is a candidate, not a selected implementation.
 
 No Xserver source, Present wire ABI, driver-facing ABI or HDR extension ABI
 was changed by this audit.
+
+
+## 30.56 — Screen-generation versus driver/entity object lifetime (source audit, 2026-12-01)
+
+This follow-up narrows the lifetime question in §30.55. It is source evidence
+and a design refinement, not implementation authorization.
+
+### Verified object lifetimes
+
+Against Xserver master `ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`:
+
+- `xf86CrtcCloseScreen()` in `hw/xfree86/modes/xf86Crtc.c` clears the
+  generation-owned `randr_crtc` and `randr_output` pointers because the DIX
+  resources have already been freed. It does not destroy the `xf86Crtc`
+  objects or their driver-private records.
+- The modesetting `CloseScreen()` calls `ms_vblank_close_screen()` and
+  `drmmode_free_bos()`, but does not free `modesettingRec` or close the DRM
+  fd. `FreeScreen()` later frees `modesettingRec` and decrements the shared
+  entity fd reference; the DRM fd is closed only when that final entity
+  reference reaches zero.
+- `ms_setup_entity()` allocates `modesettingEntRec` in Xorg's entity-private
+  storage. It is shared by the entity's heads and is not freed by the
+  modesetting driver's `FreeScreen()` path.
+- The DRM event handler is registered per server generation with the current
+  `ScreenPtr` closure, while the per-`ScrnInfo` `modesettingRec` and
+  `xf86Crtc` objects survive an ordinary server-generation ScreenClose/
+  ScreenInit cycle. The old RandR pointers do not survive and must not be used.
+
+### Design refinement
+
+For a single screen, the existing `ScrnInfo`/modesetting/CRTC objects appear
+to outlive the Screen generation; however, they do not necessarily outlive the
+shared DRM fd when another head still owns an entity reference. Therefore the
+physical-retirement owner should be attached to the shared entity/DRM-fd
+lifetime, not merely to a `ScreenPtr` or one head's `modesettingRec`.
+
+A practical split to investigate is:
+
+- Keep the ordinary vblank queue's per-CRTC MSC ordering and logical callbacks
+  unchanged.
+- Give accepted pageflip entries an entity-owned physical record containing
+  stable DRM CRTC identity, queue sequence, accepted/retired state, old/new FB
+  identity, and references to the current/previous scanout resources.
+- Do not let the physical record retain `ScreenPtr`, RandR resource pointers,
+  or a callback that can enter a closed Screen generation.
+- Let ScreenClose cancel the logical Present token and clear its callback.
+  Keep the physical record in the entity queue until the DRM event or proven
+  teardown consumes it.
+- Rebind the DRM fd notification to the new generation's Screen as today, but
+  dispatch old accepted pageflip records through the entity-owned state.
+- Because multiple heads can share the fd and one head can be freed before the
+  last entity reference closes, do not store a freed head's `xf86CrtcPtr` or
+  `ScrnInfoPtr` in an entity-owned event record. Preserve the required
+  per-CRTC ordering/conversion using stable CRTC-ID keyed state.
+
+This is still a candidate architecture. The exact entity-private cleanup hook,
+shared-CRTC/Zaphod ownership rules, and kernel-event ordering across heads need
+verification before implementation. In particular, do not simply move the
+existing queue list into `modesettingEntRec` while leaving its entries'
+`crtc`, `scrn`, or callback pointers unchanged.
+
+No Xserver source, Present wire ABI, driver-facing ABI or HDR extension ABI
+was changed by this audit.
