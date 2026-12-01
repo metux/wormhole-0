@@ -1519,3 +1519,25 @@ The proposed minimal coherent design now consists of:
 
 Implementation order and hotplug/regeneration regression cases are in spec
 §30.73. This remains a design proposal; no Xserver source or ABI change.
+
+
+
+## 2026-12-01 — Entity-private storage as process-lifetime event owner (§30.74)
+
+Xorg entity lifecycle was checked in `xf86Bus.c` and
+`xf86platformBus.c`: `xf86AllocateEntity()` monotonically allocates a new
+EntityRec and private array; `xf86UnclaimPlatformSlot()` only clears its bus
+type; platform-device removal frees the device object but not the EntityRec
+or entity-private storage. A later reprobe allocates a new entity.
+
+Thus modesetting's entity-private `modesettingEntRec` is a natural
+process-lifetime owner for stable per-CRTC MSC/order state and physical
+quarantine records across runtime GPU Screen removal. The per-CRTC state can
+be keyed by CRTC ID within that entity, avoiding a separate global device map.
+
+The passed `xf86DRMMasterFd` path should acquire one DDX-owned duplicate per
+entity, store it in `modesettingEntRec`, and use the normal entity refcount.
+Further Screens reuse it and inherit passed-FD master semantics. Final entity
+release closes only that duplicate; it never closes the external original.
+Borrowed `XF86_PDEV_SERVER_FD` remains non-closing. Details in spec §30.74.
+No Xserver source change.
