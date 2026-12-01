@@ -2580,3 +2580,96 @@ The owner decision gate in §§9.2–9.3 and §30.39 remains open. No Xserver so
 code, RandR property ABI, Present wire ABI or HDR extension wire ABI was
 changed by this audit.
 
+
+
+## 30.45 — Multi-CRTC Present fan-out failure semantics (source audit, 2026-12-01)
+
+Source audit against `X11Libre/xserver:master` at
+`ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`. This expands the multi-CRTC
+validation item in §30.44. It records current behavior and design options;
+it does not authorize an implementation or choose the v1 policy.
+
+### Verified current behavior
+
+- `ms_do_pageflip()` imports one shared framebuffer and independently queues
+  a flip for each enabled CRTC. Each CRTC goes through
+  `queue_flip_on_crtc()` / `do_queue_flip_on_crtc()`; each
+  `drmmode_crtc_flip()` makes its own atomic commit (or legacy page-flip
+  ioctl). There is no single atomic transaction covering all active CRTCs.
+- `queue_flip_on_crtc()` increments the shared `flipdata->flip_count`
+  before submitting that CRTC's flip. If a later CRTC submission fails,
+  `ms_do_pageflip()` enters `error_undo`. When earlier submissions are still
+  outstanding, this path drops only its local reference and returns FALSE;
+  it does not cancel already-submitted CRTC commits.
+- `ms_pageflip_handler()` invokes the extension completion callback when the
+  last outstanding reference completes. It records the timestamp only for the
+  reference CRTC. `ms_pageflip_abort()` invokes the abort callback only when
+  its event is the last outstanding reference. Consequently, a fan-out with
+  both successful and failed CRTC submissions can still reach the normal
+  completion callback from the successful subset. If the reference CRTC was
+  the failed submission but a secondary CRTC succeeds, the stored reference
+  timestamp remains zero.
+- The Present core interprets a FALSE return from the DDX flip hook as a
+  failed flip and proceeds through its copy fallback. Thus a failure after
+  one or more CRTC commits were already queued is not an all-or-nothing
+  failure: queued commits may still land while Present also takes the copy
+  path. A metadata-bearing path must not treat this as a harmless rollback.
+- The atomic path in `drmmode_crtc_flip()` allocates and commits one atomic
+  request per CRTC. It does not currently combine the active CRTCs into one
+  DRM atomic transaction.
+
+### Consequences for metadata-bearing Present
+
+Framebuffer state and the matching connector metadata can be atomic *per
+CRTC*, but current fan-out is not atomic across CRTCs. If a later per-CRTC
+submission fails, previously queued commits cannot be assumed to disappear.
+Returning FALSE to Present after partial submission can therefore trigger a
+copy fallback while an earlier metadata-bearing physical flip is still live.
+Conversely, treating every partial fan-out as success needs explicit
+completion/timestamp semantics, especially when the reference CRTC is the
+one that failed.
+
+This is separate from the TearFree fake-flip/abort fallback already recorded
+in §30.44. Both paths must fail closed for metadata-bearing frames unless
+their physical-presentation semantics are explicitly defined.
+
+### Policy options — owner decision required
+
+1. **Single-active-CRTC v1 gate.** Reject metadata-bearing Present unless the
+   target configuration has exactly one active CRTC. This avoids partial
+   multi-CRTC fan-out in v1, at the cost of disabling the feature on extended
+   desktop and other multi-CRTC configurations until a later version.
+2. **Independent per-CRTC outcomes.** Treat each CRTC's framebuffer plus
+   connector metadata as its own atomic presentation. A successful CRTC may
+   advance while a failed CRTC retains its previous frame and metadata. The
+   DDX must not return FALSE into Present's copy fallback after any commit has
+   been submitted; reference-CRTC failure and completion timestamps need
+   defined handling. This preserves multi-monitor operation but requires
+   explicit partial-success semantics and regression coverage.
+3. **One multi-CRTC atomic transaction.** Refactor submission so all relevant
+   CRTC/plane/connector state is committed in one DRM atomic request. This
+   offers an all-or-nothing KMS transaction where supported, but requires
+   proving event delivery, async behavior, blob lifetime and compatibility
+   with the existing page-flip/TearFree machinery. No such mechanism was
+   established by this audit.
+
+The conservative recommendation is option 1 for the first metadata-bearing
+Present implementation unless the owner explicitly prefers the additional
+complexity of option 2 or 3. This is a recommendation, not an owner decision.
+
+### Required tests once a policy is selected
+
+- Multiple active CRTCs with the reference CRTC first and last in configuration
+  order; inject failure before the first submission and after one or more
+  successful submissions.
+- Verify that no metadata-bearing request can fall through to an untagged copy
+  after a physical commit has already been submitted.
+- Verify framebuffer and connector metadata remain paired on every CRTC that
+  does commit; failed CRTCs retain their previous effective state.
+- Verify Present completion mode, event lifetime, reference timestamp and
+  client serial behavior for full success, partial success and total failure.
+- Exercise cloned connectors sharing one CRTC separately from extended desktop
+  with independent CRTCs.
+
+No Xserver source, Present wire ABI, DRM atomic behavior, or HDR protocol ABI
+was changed by this audit.
