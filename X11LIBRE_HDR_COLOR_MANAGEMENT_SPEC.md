@@ -5670,3 +5670,81 @@ Required tests: final Screen close/re-add on passed FD with a late event;
 normal DDX-owned FD close/reopen with old queue entries; sequence wrap while
 an old-epoch record remains; shared entity with one Screen closing while
 another continues; new-epoch MSC wait not coalesced into an old pending event.
+
+
+
+## 30.83 — Pageflip/TearFree physical retirement audit (2026-12-01)
+
+A source-level audit of `pageflip.c` and `drmmode_display.c` identifies
+three additional constraints for the physical-retirement owner.
+
+### Normal pageflip and abort path
+
+`ms_do_pageflip()` stores the previous `drmmode.fb_id` in
+`ms_flipdata.old_fb_id`. On normal completion, `ms_pageflip_handler()`
+calls `drmModeRmFB()` only when `flip_count == 1`. On logical abort,
+`ms_pageflip_abort()` calls the extension abort handler and frees the
+flipdata, but does not retire `old_fb_id`.
+
+For a KMS-accepted flip aborted during Screen close, the DRM queue entry is
+marked aborted and its later event deliberately skips the logical handler.
+The old FB ID is then no longer reachable from the queue callback and is not
+removed by this path. This is an untracked FB lifetime, especially relevant
+when the entity's passed DRM stream survives the Screen generation.
+
+### Multi-CRTC partial submission
+
+`ms_do_pageflip()` submits the same new FB to each enabled CRTC. A queue
+failure on one CRTC can coexist with accepted submissions on others.
+`flip_count` currently serves both as the lifetime reference count and as
+the test for whether the whole submission is complete. During queue retry,
+an earlier CRTC event can be dispatched before the local submission
+reference is dropped. Therefore `flip_count == 1` is not a reliable
+statement that no CRTC has successfully submitted or that all active CRTCs
+have stopped using the old FB.
+
+Even after accepted flips complete, a CRTC whose submission failed may still
+be scanning out the old FB. The current unconditional `drmModeRmFB()` call
+does not verify that no plane still references that FB and does not retain a
+retry record if removal fails.
+
+### TearFree and Screen teardown
+
+`drmmode_destroy_tearfree_shadow()` aborts the logical flip sequence and
+then destroys both TearFree pixmaps, FB IDs and GBM BO references. A normal
+mode change calls `drmmmode_prepare_modeset()` first, which checks Present
+flips and drains the entity queue; however `drmmode_free_bos()` also invokes
+the TearFree destroy path during `CloseScreen`, after vblank callbacks have
+been aborted and without an equivalent confirmed CRTC disable.
+
+`drmmode_shadow_fb_destroy()` destroys the pixmap, removes the FB ID and
+destroys the BO immediately. The retirement owner must take over the FB/BO
+ownership before this function drops it.
+
+### Required retirement model
+
+The next implementation should add an entity-owned pending-FB registry,
+independent of Screen and logical callback objects:
+
+- A retirement record owns an FB ID and, when applicable, the GBM BO
+  reference. It contains no `ScreenPtr`, `ScrnInfoPtr`, or
+  `xf86CrtcPtr`.
+- Logical pageflip completion/abort registers the old FB for retirement;
+  it does not itself destroy the physical resource.
+- TearFree/rotation/front-buffer destruction transfers FB/BO ownership to
+  the registry instead of immediately releasing it.
+- A sweep queries all DRM planes on that entity. An FB is removed and its BO
+  released only after no plane references it. Query errors are conservative:
+  retain/quarantine the record.
+- Sweep after every pageflip event (including an aborted late event), every
+  successful modeset/disable, and when an entity is reattached to a DRM FD.
+  This handles partial multi-CRTC success without assuming all CRTCs flipped.
+- Keep unconfirmed records across Screen generations. If the event stream is
+  lost and no safe query can establish retirement, quarantine rather than
+  freeing resources prematurely.
+- Split `flipdata` lifetime references from submission/pending-completion
+  accounting. The local submission reference must not make
+  `flip_count == 1` mean that no KMS flip was accepted or remains pending.
+
+This is the verified ownership boundary for the next code change. No physical
+retirement registry has been implemented yet.
