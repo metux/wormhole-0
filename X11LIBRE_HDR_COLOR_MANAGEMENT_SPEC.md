@@ -4928,3 +4928,46 @@ Sources inspected at X11Libre/xserver master
 
 This is an audit/design refinement only. No Xserver source, Present wire ABI,
 driver-facing ABI or HDR extension ABI was changed.
+
+
+
+## 30.71 — Passed xf86DRMMasterFd descriptor accounting defect (source finding, 2026-12-01)
+
+A concrete descriptor-accounting defect was found in
+X11Libre/xserver master `ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`:
+
+- `ms_setup_entity()` allocates `modesettingEntRec` with
+  `XNFcallocarray()`; `fd_ref` therefore starts at zero.
+- In `ms_get_drm_master_fd()`, when `get_passed_fd()` succeeds,
+  `ms->fd_passed` is set and the function returns immediately. It does not
+  set `ms_ent->fd` or increment `ms_ent->fd_ref`.
+- `FreeScreen()` nevertheless unconditionally decrements
+  `ms_ent->fd_ref` for every `ms->fd > 0`, and closes the descriptor only
+  when the resulting count is zero.
+- For a fresh entity on this path, the count changes from 0 to -1, so the
+  descriptor returned by `dup(xf86DRMMasterFd)` is not closed there.
+- The DDX duplicate shares the external owner's DRM `struct file`; even a
+  correct close of the duplicate would not prove final file release while the
+  original remains open.
+
+This is directly relevant to event-epoch ownership: the current code neither
+accounts for the passed duplicate as an owned descriptor nor provides a
+reliable final-release signal. It is also a likely standalone FD leak and
+should be fixed with a narrowly scoped regression test.
+
+Do not silently fold this into the HDR queue redesign. Before implementation,
+decide the descriptor ownership model for passed FDs: track/close each
+per-Screen duplicate independently, or make it part of an explicit refcounted
+entity-owned descriptor record. Do not decrement the shared entity refcount
+for a descriptor that was never registered there. Preserve the external
+owner's original descriptor. A fix to descriptor accounting still does not
+make the shared DRM file's final release observable.
+
+Evidence:
+- `driver.c`: `get_passed_fd()` duplicates `xf86DRMMasterFd`;
+  `ms_get_drm_master_fd()` returns on that path before assigning
+  `ms_ent->fd/fd_ref`; `FreeScreen()` decrements `fd_ref` unconditionally.
+- `driver.h`: `modesettingEntRec.fd_ref` is an integer; it is zeroed by
+  `XNFcallocarray()`.
+
+No Xserver source change or ABI change.
