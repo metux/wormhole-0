@@ -4971,3 +4971,95 @@ Evidence:
   `XNFcallocarray()`.
 
 No Xserver source change or ABI change.
+
+
+
+## 30.72 — Runtime GPU hot-unplug invalidates the Screen-lifetime assumption (source audit, 2026-12-01)
+
+A further audit found a live runtime Screen-deletion path that must be included
+in the queue-lifetime design. The earlier conclusion that `xf86DeleteScreen()`
+was only used before the server starts was incomplete.
+
+### Confirmed runtime call chain
+
+- `hw/xfree86/os-support/shared/drm_platform.c` handles platform DRM device
+  removal and calls `xf86platformRemoveDevice(index)` for owned devices.
+- `hw/xfree86/common/xf86platformBus.c::xf86platformRemoveDevice()` locates
+  the associated GPU Screen, calls `dixScreenRaiseClose()`, then
+  `RemoveGPUScreen()` and `xf86DeleteScreen()`.
+- Modesetting `ScreenInit()` calls `ms_vblank_screen_init()`.
+  Modesetting `CloseScreen()` calls `ms_vblank_close_screen()`.
+- `xf86DeleteScreen()` invokes modesetting `FreeScreen()`, then frees the
+  `ScrnInfoRec`.
+- Thus a GPU Screen may be removed while the server and other Screens remain
+  active. This is not just process exit or initial configuration cleanup.
+
+### Two concrete queue/notifier hazards
+
+1. **Global queue reset on dynamic ScreenInit.**
+   `ms_vblank_screen_init()` unconditionally calls
+   `xorg_list_init(&ms_drm_queue)`. Adding a hotplugged GPU Screen while
+   another Screen has outstanding DRM events therefore detaches the existing
+   process-global queue entries. The old kernel events can still be pending
+   on their DRM file, but their sequence records have been lost. The queue
+   must be initialized once per process/queue owner, not once per ScreenInit.
+
+2. **Notifier closure can outlive the first Screen.**
+   The first Screen for an entity calls
+   `SetNotifyFd(ms->fd, ms_drm_socket_handler, X_NOTIFY_READ, screen)`.
+   Additional Screens sharing that entity increment `fd_wakeup_ref` without
+   replacing the closure. If the first Screen is hot-unplugged while another
+   Screen still references the FD, `ms_vblank_close_screen()` decrements the
+   refcount but does not call `RemoveNotifyFd()`. The notifier remains
+   registered with `data == ScreenPtr` for the removed Screen. A later
+   readiness callback dereferences that stale Screen to obtain ScrnInfo and
+   the per-Screen event context. This is a concrete UAF risk for shared-entity
+   hot-unplug.
+   
+   All per-Screen event contexts have the same version (4) and the same
+   static vblank/pageflip/sequence callbacks. A process-global immutable
+   `drmEventContext` and an FD-only notifier callback can remove the Screen
+   closure entirely. If a context remains per FD, its owner must be stable
+   across Screen removal.
+
+### Queue record lifetime on hot-unplug
+
+- `ms_vblank_close_screen()` calls `ms_drm_abort_scrn()`. Kernel-queued
+  entries remain in the global list as aborted records so a later event can
+  consume them; their logical abort callback runs during close.
+- `xf86CrtcCloseScreen()` clears RandR resource pointers but does not destroy
+  CRTC objects. The modesetting `FreeScreen()` path frees its
+  `modesettingRec` and `ScrnInfoRec`; it does not explicitly destroy all
+  `xf86Crtc` objects. Some CRTC storage may therefore remain allocated
+  accidentally, but a queue design must not rely on leaked CRTC objects or
+  driver-private state containing pointers into the freed modesetting record.
+- A removed Screen's accepted event record must therefore contain only
+  stable event-ordering state and a detached physical transition reference;
+  it must not need the removed Screen, ScrnInfo, Present callbacks, or
+  `modesettingRec`. Its logical callback is cancelled once during close.
+- The physical transition remains owned by the entity/device tracker until a
+  real completion boundary; the DRM event can still be consumed to satisfy
+  the event-ordering side if the FD remains readable.
+
+### Design consequences
+
+- Queue initialization must be explicit and one-time; dynamic GPU Screen add
+  must not reset other Screens' records.
+- Event notifier callback/context must not close over a Screen whose lifetime
+  can end independently of other users of the same FD.
+- Event-order state needs stable ownership across Screen removal. At minimum,
+  a detached record must carry CRTC identity and MSC conversion/order state;
+  it must not dereference `xf86CrtcPtr` or `drmmode_crtc_private` after
+  the Screen is destroyed.
+- A shared/borrowed DRM FD may remain alive after one Screen is removed. Do
+  not equate GPU Screen removal with DRM event-stream termination or physical
+  scanout retirement.
+- Add regression coverage for: hotplug-add while another Screen has pending
+  queue records; remove the first notifier-owning Screen while a sibling
+  shares the FD; consume the old accepted event after Screen removal; and
+  remove/re-add the last Screen on a borrowed FD in the same server
+  generation.
+
+This supersedes the earlier narrower assumption that runtime Screen deletion
+could be ignored. No Xserver source, Present wire ABI, driver-facing ABI or
+HDR extension ABI was changed.
