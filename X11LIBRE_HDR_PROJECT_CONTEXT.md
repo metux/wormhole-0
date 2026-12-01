@@ -1751,3 +1751,26 @@ queries returned no records for cf2760f. PR #4240 remains untouched.
 Next: implement the independent accepted-submission ledger before the
 plane-aware retired-FB registry, then wire front/TearFree/rotation teardown
 and add pending-target, late-event, generation-reset and partial-CRTC tests.
+
+
+### 2026-12-01 — Accepted DRM queue identities survive server generations (§30.85)
+
+Commit 039981b78513e3a1e6a23160750b572f158f3baa changes
+ms_drm_queue_init() to preserve kernel-accepted queue entries across server
+generation changes. Non-accepted entries are discarded. On logical abort,
+the retained entry's freed data and callback pointers are cleared. This keeps
+the accepted sequence discoverable for a late event after Screen teardown.
+
+The entity-private allocation survives xf86DeleteScreen(): the common entity
+cleanup marks the entity unused and releases only the Screen's entity-list
+arrays; it does not free the entity record/private storage. Thus the entity
+pointer can anchor cross-generation state, while Screen/CRTC pointers remain
+unsafe after their generation ends.
+
+This still is not the physical submission ledger. Retained queue entries have
+no stable target CRTC/FB IDs, and old-epoch dispatch frees them without a
+physical completion action. A lost event leaves a quarantined queue record.
+Next: connect accepted sequence identity to stable entity-owned physical
+submission state before old-epoch dispatch retires the logical queue entry.
+No local build/test; no CI records. Branch HEAD is 039981b... (9 ahead /
+0 behind master); PR #4240 untouched.

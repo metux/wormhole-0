@@ -5848,3 +5848,42 @@ buffer teardown.
 
 No physical submission ledger or retirement registry is implemented by this
 follow-up. No build or runtime test is claimed.
+
+
+## 30.85 — Preserve accepted DRM queue identities across server generations (2026-12-01)
+
+Implementation commit on X11Libre/xserver:feature/hdr-color-management:
+039981b78513e3a1e6a23160750b572f158f3baa.
+
+The generation transition in ms_drm_queue_init() now removes only entries
+that were never accepted by the kernel. Entries with kernel_queued set remain
+linked so a late DRM event can still find its sequence after a new server
+generation starts. During logical abort, the freed payload and callback
+pointers are cleared from a retained entry. Old-epoch dispatch already
+retires the queue record without dereferencing its stale CRTC pointer.
+
+This is an important bridge for physical retirement, but it is not yet the
+accepted-submission ledger described in §30.84:
+- the retained queue entry still lives in the process-global logical queue;
+- it still contains the legacy Screen/CRTC pointers, even though old-epoch
+  dispatch must not dereference them;
+- it does not yet retain stable target CRTC/FB IDs or update physical scanout;
+- the old-epoch event path currently frees the record without a physical
+  completion action;
+- a lost event intentionally leaves the accepted record quarantined, and
+  repeated lost events can accumulate retained records.
+
+The entity private allocation is not freed by xf86DeleteScreen(): the common
+entity cleanup marks the entity unused and releases the Screen's entity-list
+arrays, while the entity records/private storage remain in the server's
+entity table. This supports retaining the entity pointer across Screen
+deletion, but does not make Screen/CRTC pointers safe to dereference.
+
+The next change must connect retained accepted event identity to stable
+entity-owned physical submission state before the old-epoch branch discards
+the queue entry. The pending target FB must remain protected even when a
+plane query shows it is not yet active. No physical registry, stable CRTC
+record, or completion-driven retirement is implemented yet.
+
+No local build/test was run; GitHub combined status and workflow queries
+returned no records for commit 039981b. PR #4240 remains untouched.
