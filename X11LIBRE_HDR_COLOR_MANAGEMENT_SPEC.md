@@ -3145,29 +3145,69 @@ freeze the client wire API.
    path has definitively retired it. Keep ordinary Present/DRI2 pageflip call
    sites unchanged by defaulting the new internal gate off.
 
-### Additional lifecycle blocker discovered
+### Abort-path audit: why an unconditional Present Skip callback is unsafe
 
-The current modesetting `ms_present_flip_abort()` callback only frees its
-DDX event object; it does not notify Present core that an already accepted
-flip was aborted. The normal `present_event_notify()` path reports completion
-as a flip, not failure. This means the metadata implementation cannot yet
-claim correct cleanup/Skip semantics for an asynchronous DRM abort merely by
-adding the synchronous rejection gates above.
+The first audit identified that `ms_present_flip_abort()` only frees its
+DDX event object. A deeper trace of the DRM queue changes the proposed remedy:
+**calling a new Present abort/Skip API directly from this callback would be
+unsafe without first changing the DDX queue lifecycle.**
 
-Before implementation, define a narrowly scoped internal abort handoff from
-modesetting to Present core that:
-- identifies the exact Present event;
-- retires its vblank exactly once;
-- signals the normal Idle/release lifecycle;
-- reports Skip rather than successful Flip when no physical presentation is
-  established;
-- releases metadata and DRM blob ownership without leaving stale HDR
-  signaling; and
-- is safe if teardown/cancellation has already retired the event.
+Verified details:
 
-Do not reuse `present_event_notify()` as an abort signal without extending its
-semantics explicitly. Audit the existing abort/teardown ordering and add
-regressions for both synchronous submission failure and asynchronous abort.
+- `ms_do_pageflip()` holds a local `flipdata` reference while submitting
+  per-CRTC pageflips. A synchronous queue/commit failure invokes
+  `ms_drm_abort_seq()` while that local reference is still held; therefore
+  `ms_pageflip_abort()` does not invoke the final DDX abort callback. The
+  caller then receives FALSE and the Present core still owns its vblank. This
+  is the correct place for a future metadata-bearing synchronous failure to
+  take the early Skip path.
+- After successful submission, the local reference is dropped. A later
+  `ms_pageflip_abort()` can invoke `ms_present_flip_abort()`.
+- Unlike vblank requests, pageflip queue entries do not set
+  `ms_drm_queue.kernel_queued` (that flag is set by
+  `ms_queue_vblank_internal()`). Consequently `ms_drm_abort_one()` removes a
+  pageflip queue entry and invokes its abort callback immediately.
+- Such an abort can happen during `ms_drm_abort_scrn()` at screen close, or
+  through explicit queue cancellation. It is a cancellation of DDX event
+  bookkeeping, **not proof that an already accepted KMS pageflip did not
+  happen**. The kernel may already have accepted the atomic/pageflip request
+  and may still change scanout even though the userspace event is discarded.
+- Therefore the abort callback cannot safely release the Present pixmap,
+  signal Idle/release, report Skip, or destroy metadata/blob state merely
+  because it ran. Doing so could release a buffer still used for scanout or
+  claim a non-presentation when the physical flip actually occurred.
+
+### Revised implementation boundary
+
+1. A synchronous failure returned by `ms_present_flip()` is a definite
+   rejection from the caller's point of view. For metadata-bearing requests,
+   Present core must Skip immediately instead of entering copy/TearFree
+   fallback. This path does not need an asynchronous abort callback.
+2. A successfully accepted metadata-bearing flip is completed only by the
+   actual DRM completion event, which follows the existing
+   `present_event_notify()` / Present Flip path.
+3. An asynchronous DDX queue abort is an **indeterminate physical outcome**
+   until the implementation has a safe retirement/reconciliation mechanism.
+   It must not be translated directly into Present Skip. Metadata and
+   framebuffer lifetime must remain protected until scanout is known to have
+   retired or the device/screen teardown has made the resource lifetime safe.
+4. Before metadata-bearing flips are enabled, design a DDX queue retirement
+   protocol that distinguishes:
+   - rejection before KMS accepts the request;
+   - accepted request with normal DRM completion;
+   - accepted request whose userspace event bookkeeping is cancelled while
+     KMS may still complete it; and
+   - screen/device teardown.
+   The protocol must specify when the Present vblank, pixmap reference,
+   metadata object/blob and DDX event can each be retired.
+5. Keep the existing generic Present abort callback behavior unchanged until
+   this queue lifecycle is solved. Do not add a generic
+   `present_event_abort()` API that assumes an abort proves no presentation.
+
+Required regressions now include synchronous submission failure (Skip, no
+copy fallback), successful accepted flip (Flip exactly once), explicit queue
+cancellation, screen close with an accepted pageflip, and proof that no
+pixmap/metadata/blob is released while it may still be scanned out.
 
 ### Required focused tests
 
