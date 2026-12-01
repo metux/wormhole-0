@@ -1166,3 +1166,17 @@ refinements only. No Xserver source, Present wire ABI, driver ABI or HDR
 extension ABI was changed. The next design step is to specify an entity-owned
 physical event/scanout state machine that preserves shared per-CRTC MSC order
 and has explicit behavior for borrowed fds and missing events.
+
+
+
+## 2026-12-01 — DRM event-context ownership follow-up (§30.59)
+
+The event-dispatch audit found that `drmEventContext` and both notifier/
+synchronous-flush paths are currently Screen-scoped even though the DRM fd is
+entity-shared. `SetNotifyFd()` retains the first registering Screen as its
+closure while later heads only increment an entity refcount; the close path
+does not rebind that closure if the first head closes while another reference
+remains. Verify Xorg's shared-head close ordering before treating this as safe.
+An entity-owned event context/closure is a plausible direction, but queue
+records, physical callbacks and MSC conversion state must also become
+generation-safe. Detailed evidence is in spec §30.59. No source or ABI change.
