@@ -3337,3 +3337,45 @@ Follow-up to the callback lifecycle item above:
 - Therefore a future DRI2 flush callback has a concrete lifecycle slot: register on successful `ms_dri2_screen_init()`, unregister at the start of `ms_dri2_close_screen()`. If registration fails after `DRI2ScreenInit()`, explicitly unwind DRI2 initialization.
 - No current modesetting/GLAMOR `FlushCallback` registration was found. Callback reentrancy and ordering with Record's callback remain to be designed; use a per-screen reentrancy guard and do not rely on callback ordering.
 - Updated spec follow-up commit: `X11Libre/iris-proto:dev` = `1bef0dbaf2a91d593032afe1e823ba8af6fecd1c`. Exact-head push workflow lookup still required; no run has been observed yet.
+
+
+## 2026-12-02 — Correction: GLX-internal DRI2 PRIME writers bypass FlushClient boundary
+
+A further callsite audit found that the earlier pre-reply `FlushCallback`
+candidate is not a complete writer submission boundary:
+
+- `Xext/glx/glx_dri/glxdri2.c:copy_box()` calls `DRI2CopyRegion()`
+  directly for `__glXDRIdrawableCopySubBuffer()` (BackLeft -> FrontLeft),
+  `__glXDRIdrawableWaitGL()` (FakeFrontLeft -> FrontLeft), and
+  `dri2FlushFrontBuffer()` (FakeFrontLeft -> FrontLeft).
+- `__glXDisp_WaitGL()` calls `glFinish()`, then the drawable's WaitGL
+  callback, then returns `Success` without queuing a reply.
+  `__glXDisp_CopySubBufferMESA()` likewise calls `glFinish()`, invokes
+  CopySubBuffer, and returns `Success` without a reply.
+- The DRI2 loader's `dri2FlushFrontBuffer()` callback is not tied to a
+  client-output event. Therefore `FlushClient()` / OS `FlushCallback`
+  is not guaranteed to run before these writes' callers continue.
+- Correct direction distinction: DRI2 initial FakeFrontLeft population and
+  swap-completion refresh copy FrontLeft -> FakeFrontLeft (reads from shared
+  FrontLeft); GLX WaitX is also FrontLeft -> FakeFrontLeft. These are not
+  shared-backing writers. GLX WaitGL, CopySubBuffer, and loader
+  flushFrontBuffer write *to* FrontLeft.
+
+Updated conclusion: all audited FrontLeft-destination writes still converge
+on modesetting `ms_dri2_copy_region2()`, so it is the reliable common
+submission point. The robust candidate is to enqueue the reverse snapshot
+completion wait before CopyArea, then flush the secondary GLAMOR context and
+export the writer fence after CopyArea but before returning from this DDX
+callback. This uniformly covers DRI2 protocol and GLX-internal callers.
+Per-copy fences may cost more; batching requires a different explicit
+boundary proven to cover every caller. OS `FlushCallback` may only be an
+optimization for a subset of protocol-output paths, never the correctness
+boundary by itself.
+
+Spec follow-up:
+- Updated `X11Libre/iris-proto:dev/spec/irisproto.md` to correct the copy
+  directions and document GLX-internal callers and the DDX-local fence
+  boundary.
+- Latest spec commit: `78f405be281927aee0be1a4bd9e6833eaccc5511`.
+- Exact-head push workflow lookup not yet returned any runs; not CI-verified.
+- No Xserver source changes, no HDR feature-branch changes, no PR #4240 changes.
