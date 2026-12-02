@@ -2109,3 +2109,28 @@ Follow-up refinement after the CI checkpoint:
   `46919880676`, all steps successful). No workflow run for the final
   follow-up commit `4bc0e99211b7daede7ad7af12a98301b4e0d17aa` was visible
   at the last query, so that exact HEAD is not yet CI-verified.
+
+
+## 2026-12-02 — Atomic Compositor Context claim decision
+
+Owner-approved decision recorded in
+`decisions/2026-12-02--atomic-iris-compositor-context-claim.md`:
+
+- Creating the client-owned IRIS Compositor Context and acquiring the
+  exclusive compositor claim for its logical X screen are one atomic
+  operation. Failure leaves neither a Context XID nor a claim.
+- Destroying the Context or losing its owning connection releases the claim
+  immediately. Existing acquired buffer leases remain independently
+  referenced/quarantined and do not block a replacement Context.
+- Xinerama intent: the unified logical Xinerama screen behaves as one large
+  screen for IRIS compositor ownership, with one Context; RandR Outputs remain
+  separate output identities. Exact PanoramiX/Xinerama-to-ScreenRec mapping
+  is deferred.
+
+Updated `X11Libre/iris-proto:dev/spec/irisproto.md` to distinguish these
+approved points from the still-provisional Context/Generation/Lease identity
+details and per-Window authorization proposal. The spec commits are
+`1d0cd2e6ee62cbcb4620c11119afc86cbe483bc7` and
+`3bc75b2dd4f123d62f343ebac72c121fe1018f35`. No wire opcodes or layouts
+were assigned. CI status for the latest spec head must be checked before
+claiming exact-head verification.
