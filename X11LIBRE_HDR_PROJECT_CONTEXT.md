@@ -3041,6 +3041,7 @@ Spec commits after 6983ef10aa04a9f798456f9d57abae407d6e990a:
 - 7be40ce61ac72a10c5a4267c8407552adcf608de — clarify EXA MarkSync ownership.
 - d44f9f0d21eba5e45c45bd67bed06baaf86facd1 — exclude internal software cursor damage.
 
-Latest iris-proto:dev HEAD is d44f9f0d21eba5e45c45bd67bed06baaf86facd1.
-Exact-head workflow lookup and combined status still need to be refreshed;
-no Xserver source changes were made.
+Latest iris-proto:dev HEAD is d44f9f0d21eba5e45c45bd67bed06baaf86facd1,
+81 commits ahead / 0 behind master. Exact-head workflow lookup and combined
+status returned no CI runs or statuses; this head is not CI-verified. No
+Xserver source changes were made.
