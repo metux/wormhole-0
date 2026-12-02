@@ -3177,3 +3177,75 @@ the secondary writer's GL flush and a proven dependency import/wait or other
 two-sided ordering on the primary snapshot queue. Otherwise that Window's
 Surface path remains unsupported. No Xserver source, feature branch, or PR
 #4240 was changed. PR #4240 remains open and separate.
+
+## 2026-12-02 — DRI2 PRIME pre-reply flush hook and reverse dependency
+
+Continued the DRI2 PRIME audit against Xserver `master`
+`366434b94001037a44f598a2fe084e2be297d524`.
+
+New source-level findings:
+
+- `Xext/dri2/dri2ext.c:299-325`: `ProcDRI2CopyRegion()` calls
+  `DRI2CopyRegion()`, then queues the DRI2 round-trip reply with
+  `X_SEND_REPLY_SIMPLE()`.
+- `os/io.c:961-963`: `FlushClient()` calls the global `FlushCallback`
+  immediately before writing buffered output to the client. This is a
+  promising pre-reply hook: a DDX callback can drain pending DRI2 PRIME
+  writes, flush the relevant GL context and export a fence before the client
+  receives the round-trip reply.
+- `os/WaitFor.c:198-200` calls `BlockHandler()` from
+  `WaitForSomething()`; `dix/dispatch.c:589` calls `FlushAllOutput()`
+  after processing the client slice. Therefore the ordinary BlockHandler
+  chain is not itself proof that GL work has been submitted before the
+  DRI2 reply is written.
+- Search of the current Xserver tree found no GLAMOR/modesetting registration
+  on the OS `FlushCallback`. The phrase "flush callback chain" in
+  `ms_dri2_copy_region2()` remains unexplained by the visible OS callback
+  registrations; do not assume it means the BlockHandler chain.
+- `glamor_egl_flush_fence_fd(screen)` remains a producer-side building
+  block: it inserts a native EGL fence in the current screen context,
+  calls `glFlush()`, and returns a duplicated `sync_file` FD.
+- Android/Khronos EGL sync documentation confirms that
+  `EGL_ANDROID_native_fence_sync` imports a native fence FD into an EGL
+  sync object and transfers FD ownership on successful creation;
+  `EGL_KHR_wait_sync` provides a GPU-side wait. The current Xserver tree
+  has no corresponding generic import/wait helper or wait-sync capability
+  probe. A target-driver runtime check is required, especially across
+  different GPUs.
+- Existing GLAMOR DRI3 syncobj support imports a `sync_file` into a
+  screen-local timeline syncobj and can export a timeline point back to a
+  `sync_file`. Its import path falls back to CPU `poll()` if DRM import
+  fails. This is useful infrastructure but does not itself queue a GPU wait
+  in the IRIS snapshot context. Kernel DRM documentation describes syncobj
+  sharing between DRM drivers and sync_file import/export; this makes a
+  cross-driver bridge plausible, not guaranteed for every EGL implementation.
+- DRI3 1.4 import is dispatched through the target drawable's Screen provider.
+  `DRI3SetDRMDeviceInUse` remains a no-op/TODO for device-specific modifier
+  negotiation, so DRI3 is not a turnkey multi-GPU provider solution.
+
+Important additional correctness issue: producer-fence -> primary snapshot
+wait is only one direction. If a later writer can modify the same shared
+storage after the DRI2 reply while the primary snapshot is still reading it,
+the primary-context wait does not order that later writer. The implementation
+must either hold the DRI2 reply until snapshot-read completion, establish a
+reverse dependency actually consumed by the next writer, or prove that
+buffer rotation prevents same-storage reuse and serialize the next copy back
+to shared front storage. Direct front-buffer writers and any paths bypassing
+DRI2 must be excluded absent equivalent ordering. A per-screen pending-write
+batch drained by `FlushCallback` can amortize producer flush/fence export,
+but does not by itself solve this reverse dependency.
+
+Updated `X11Libre/iris-proto:dev/spec/irisproto.md`:
+- Commit `62201005826a2ebed65a784f74ade304fdaf0d44` identifies the
+  pre-reply `FlushCallback` candidate and EGL native-fence import/wait path.
+- Commit `f9ce07f36f9686fe52d20dacd443ea3038577bad` adds the required
+  reverse-ordering condition for subsequent writers.
+- Branch `dev` is 90 commits ahead / 0 behind Xserver master
+  `f3dd6fc2909e1266cdf1baa4371e22c35008f718`.
+- Exact-head GitHub Actions lookup returned no runs; these commits are not
+  CI-verified.
+
+No Xserver source, HDR implementation branch, or PR #4240 was changed.
+PR #4240 remains separate and open. The DRI2 PRIME Surface path is still
+unsupported pending proof of both ordering directions and actual DRI2 buffer
+reuse semantics.
