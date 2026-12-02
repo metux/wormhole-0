@@ -2077,10 +2077,11 @@ Updated `X11Libre/iris-proto:dev/spec/irisproto.md`:
 
 Current `iris-proto:dev` HEAD:
 `84643311c25accf93cd42086dbbdff6bc2e2ee0e`, 44 commits ahead / 0 behind
-master. Push CI run `46919880676` was queued at the last check; run
-`46919817448` for the preceding proposal commit was in progress. No green
-result is claimed for these new commits yet. Earlier exact-head CI run
-`46918927375` passed the preceding handoff-spec revision.
+master. Exact-head push CI run `46919880676` passed: dependency installation,
+Meson configure, compile, tests, install, and pkg-config/header/doc metadata
+verification all succeeded. The preceding proposal commit's run
+`46919817448` also passed. Earlier exact-head CI run `46918927375` passed
+the preceding handoff-spec revision.
 
 The proposal still needs owner review, especially:
 - whether a context resource should combine creation and screen claim, or
