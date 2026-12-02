@@ -3416,3 +3416,59 @@ Updated technical conclusion:
   `78f405be281927aee0be1a4bd9e6833eaccc5511`. Exact-head push workflow
   lookup returned no runs; not CI-verified.
 - No Xserver source changes, no HDR feature-branch changes, no PR #4240 changes.
+
+
+## 2026-12-02 — DRI2 PRIME storage replacement and retirement model
+
+Refreshed Xserver source remains `X11Libre/xserver:master`
+`366434b94001037a44f598a2fe084e2be297d524`; current spec update is
+`X11Libre/iris-proto:dev` commit
+`701ba53c3934ae21c5abb44df79659e19dd26306`.
+
+New source-level findings:
+- `PixmapShareToSecondary()` increments the primary Pixmap refcount for the
+  sharing relationship. A redirect Pixmap also has its original DRI2-owned
+  reference through `pPriv->redirectpixmap`; these are distinct references.
+- On redirect size/depth replacement, `DRI2UpdatePrime()` successfully
+  switches the CRTC scanout to a new Pixmap, then overwrites
+  `pPriv->redirectpixmap` without retaining the old pointer. The stale-alias
+  cleanup later unrefs the old primary once (the sharing reference) and
+  destroys the secondary alias, but does not release the old redirect's
+  original DRI2-owned reference. If alias creation had failed and no alias
+  existed, the old redirect owner reference is also lost. This is a concrete
+  refcount leak in the inspected path.
+- `RRReplaceScanoutPixmap()` changes the affected CRTC scanout Pixmap
+  pointers and calls the CRTC update path; it does not destroy/unref the old
+  Pixmap. The old backing must remain alive through any pending scanout/KMS
+  use as well as GPU queue dependencies.
+- When a Window stops using the screen Pixmap, DRI2 disables scanout and
+  destroys the redirect owner while the secondary alias may still exist until
+  stale-alias cleanup. This must use one common retire path.
+- `DRI2DestroyDrawable()` releases the sharing primary ref, secondary
+  Pixmap, and redirect owner but unlike stale-alias teardown and RandR's
+  `rrDestroySharedPixmap()`, does not explicitly call
+  `PixmapUnshareSecondaryPixmap()`. Verify GLAMOR DestroyPixmap semantics
+  for both normal and reverse PRIME before adding or omitting explicit detach.
+- Generic `PixmapShareToSecondary()` increments primary refcount before
+  `SetSharedPixmapBacking()`; its failure branch destroys the secondary
+  Pixmap without a visible matching primary unref. Audit/fix ownership unwind
+  and handle ownership as part of alias failure handling.
+- GLAMOR's `glamor_egl_exchange_buffers()` exchanges FBO/EGLImage/type
+  associations between Pixmap objects without changing their addresses.
+  Therefore Pixmap pointer alone is not a generally sufficient storage key
+  unless this operation is excluded for published DRI2-shared storage.
+
+Spec now defines:
+- Transactional redirect replacement: keep old pointer/record, initialize
+  candidate, replace scanout, then publish new association and retire old
+  alias + redirect owner references separately.
+- A refcounted backing record keyed by stable storage identity and generation,
+  with explicit current redirect/alias, writer, snapshot-reader, and
+  scanout/KMS ownership.
+- Two-way writer/snapshot fence lifetime and explicit FD ownership.
+- Synchronous safe fallback or fail-closed behavior on record/fence failures.
+- Lifecycle tests for alias failure, replacement with/without alias, resize,
+  drawable teardown with in-flight fences, generation changes, scanout
+  replacement, both PRIME modes, and allocation/import/export failures.
+
+No Xserver implementation files were changed. PR #4240 remains separate.
