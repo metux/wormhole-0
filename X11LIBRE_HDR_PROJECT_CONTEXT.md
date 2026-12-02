@@ -2846,3 +2846,37 @@ Latest iris-proto:dev HEAD is f5db17eac3db3472bc06a99075806ad2523f28e5,
 70 commits ahead / 0 behind master. Exact-head workflow lookup and combined
 status returned no CI runs/statuses; not CI-verified. No Xserver source,
 feature/hdr-color-management, or PR #4240 was changed.
+
+
+## 2026-12-02 — Damage after-submit contract and EXA audit
+
+The spec now requires the IRIS Damage listener to set
+DamageSetReportAfterOp(TRUE), so wrapped operations notify it after rendering
+commands have been submitted. Manually reported paths must call
+DamageRegionProcessPending() after submission. This is only a submission-order
+boundary, not GPU completion. Commit d03fa833fa9821c44632f9c1644855216db67da5
+records the rule; 060377b88c8979a5c795ef4ff51c2cd2f5d3014f fixes its paragraph
+formatting.
+
+Additional EXA/Damage audit:
+- damage.h documents DamageRegionAppend() before submitting rendering commands
+  and DamageRegionProcessPending() directly after submission.
+- DamageSetReportAfterOp(TRUE) stores damage until ProcessPending; it does not
+  wait for GPU completion.
+- EXA classic and mixed paths set reportAfter on their own Damage objects for
+  operation-accurate migration tracking.
+- EXA's exaMarkSync()/exaWaitSync() provide driver MarkSync/WaitMarker
+  completion for CPU access to asynchronous drawing; this is a screen-level
+  completion mechanism, not a generic per-Pixmap fence export.
+- EXA accelerated operations can be ordered by the DDX's engine submission
+  path; the IRIS snapshot copy must use that same ordered path or use a
+  completion wait before a synchronous CPU snapshot. Driver-specific ordering
+  still needs proof.
+- DamageDamageRegion() is documented as compatibility-only and should not be
+  used by IRIS. Use the Append/ProcessPending contract for manual DDX paths.
+
+Latest iris-proto:dev HEAD is
+060377b88c8979a5c795ef4ff51c2cd2f5d3014f (72 commits ahead / 0 behind master).
+Exact-head workflow lookup and combined status returned no CI runs/statuses;
+not CI-verified. Only spec/irisproto.md changed; Xserver source and PR #4240
+remain untouched.
