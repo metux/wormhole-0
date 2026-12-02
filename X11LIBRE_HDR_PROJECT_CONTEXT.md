@@ -3070,3 +3070,27 @@ Fresh Xserver source inspection at `master` HEAD `366434b94001037a44f598a2fe084e
 Implementation details intentionally remain open: private-key placement, helper signatures, locking, exact error mapping, physical-storage identity across backend aliases/imports, and a complete audit of other direct exporters. No Xserver implementation or feature branch changes were made.
 
 Current Xserver live comparison: `feature/hdr-color-management` is 55 ahead / 2 behind `master`, merge base `ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`; PR #4240 remains untouched. The HDR branch and PR are not being changed as part of this protocol-spec work.
+
+## 2026-12-02 — Per-screen IRIS Surface backend capability gate
+
+Follow-up design commit on `X11Libre/iris-proto:dev`: `e633b9749b93e53656fc3e62f911b6a1236c82a4`.
+The branch is now 83 commits ahead / 0 behind `master` (`f3dd6fc2909e1266cdf1baa4371e22c35008f718`). Exact-head Actions lookup and combined commit status returned no runs/statuses; this commit is not CI-verified.
+
+Added candidate spec §3.2.8. Surface support is an end-to-end per-screen conjunction, not implied by Glamor/DRI3/EXA presence or one successful FP16 allocation. Required evidence is tracked independently:
+- complete source-write dirty reporting;
+- two-sided serialization of every source writer against the private snapshot read;
+- complete direct-writer admission gates and detection of pre-existing writable exposure;
+- runtime FP16 allocation/render/source-sampling support;
+- descriptor/FD handoff and a producer fence covering the output generation;
+- consumer release dependency import/queue ordering, or bounded safe quarantine;
+- physical allocation lifetime and provider teardown/quiescence.
+
+Fresh source confirmation at Xserver master `366434b94001037a44f598a2fe084e2be297d524`: `glamor_egl_flush_fence_fd()` in `glamor/glamor_egl.c` creates an EGL native fence, calls `glFlush()`, and exports a sync_file FD. No `eglWaitSyncKHR` or `EGL_SYNC_NATIVE_FENCE_FD_ANDROID` import/wait path was found in the current tree. The existing `glamor_egl_syncobj_supported()` probes DRI3 timeline syncobj support; it does not prove a compositor release-fence path. `exaWaitSync()`/`WaitMarker` remains screen-wide completion, not a generic per-Pixmap or release-fence mechanism.
+
+Resulting support assessment remains deliberately conservative:
+- MI/fb synchronous source writes can satisfy source ordering only for covered paths; this alone does not provide FP16 output allocation, compositor handoff, or release-fence lifetime.
+- Glamor same-context ordering plus producer-fence export is a useful building block, but does not establish cross-queue dependencies or consumer release import/wait. Glamor alone does not yet prove the full asynchronous Surface contract.
+- EXA requires driver-specific queue-ordering proof or CPU completion and additional coverage of asynchronous upload/download callbacks.
+- Vendor/private DDX and video-engine paths remain unsupported until both dirty reporting and two-sided synchronization are proven.
+
+No Xserver source, `feature/hdr-color-management`, or PR #4240 changes were made. A provider missing any required capability must not publish a new Surface generation; legacy Composite behavior and the independent non-Surface IRIS facilities remain unaffected.
