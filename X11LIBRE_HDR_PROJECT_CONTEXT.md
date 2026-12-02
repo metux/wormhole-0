@@ -2220,3 +2220,29 @@ Further Composite source detail (same Xserver master HEAD):
 
 The final exact-head IRIS spec CI run `46921839228` completed successfully
 for `33e16dc3b95e3fc086ef7a8f4bcf2df9e0cfa481`.
+
+
+## 2026-12-02 — Proposed Context-to-Lease request lifecycle
+
+Added a semantic operation-flow section to `iris-proto:dev/spec/irisproto.md`:
+- Create Context + claim logical screen atomically; a root Window XID is the
+  preferred screen selector (candidate, not wire-frozen).
+- Subscribe Window only after validating Context ownership, same logical
+  screen, and effective per-Window Composite manual-redirection ownership.
+- Announce immutable generations without FDs; Acquire returns descriptor,
+  FDs, and a distinct lease token; Release uses that token.
+- Unsubscribe/Destroy revoke unacquired work, while acquired leases remain
+  independently referenced. Context destroy releases the screen claim.
+- Context creation and subscription are both all-or-nothing operations.
+
+Latest spec branch commits:
+- `4ad58390384a72c25c37ad94b076edc768577467` added the semantic operation
+  sequence.
+- `8c84636369e0e680f0326ea527c767401c0e1042` corrected section numbering.
+
+Latest `iris-proto:dev` HEAD is
+`8c84636369e0e680f0326ea527c767401c0e1042`, 53 commits ahead / 0 behind
+master. Its exact-head CI run `46922047139` was queued at the last check;
+run `46922040895` for the preceding commit was in progress. The preceding
+Composite-lifecycle spec HEAD `33e16dc3b95e3fc086ef7a8f4bcf2df9e0cfa481`
+passed all CI steps (run `46921839228`).
