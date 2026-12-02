@@ -3045,3 +3045,28 @@ Latest iris-proto:dev HEAD is d44f9f0d21eba5e45c45bd67bed06baaf86facd1,
 81 commits ahead / 0 behind master. Exact-head workflow lookup and combined
 status returned no CI runs or statuses; this head is not CI-verified. No
 Xserver source changes were made.
+
+
+## 2026-12-02 — IRIS direct-writer admission state machine and DRI3 multi-plane export
+
+Continued the IRIS Surface source-exclusivity design in `X11Libre/iris-proto:dev`.
+Current protocol-spec commit: `86b2dd30f3c406ab36e3911301c900cfdc5e155a`.
+The branch is 82 commits ahead / 0 behind `master` (`f3dd6fc2909e1266cdf1baa4371e22c35008f718`).
+Exact-head GitHub Actions workflow lookup and combined commit status returned no runs/statuses; this commit is not CI-verified.
+
+Added spec §3.2.7 as a candidate, not an approved implementation contract:
+- Storage-scoped, refcounted exposure record, shared by aliases of the same backing Pixmap/storage instance.
+- States `AVAILABLE`, sticky `EXPOSED`, `PROTECTED`, and `DRAINING`; `SUSPENDED` belongs to the Window subscription rather than the storage record.
+- Serialize Surface admission and direct-writer handoff: export-first makes the storage `EXPOSED` and subscription fails; admission-first protects storage and rejects the export before handing out a handle.
+- On source replacement or revocation, stop new reads/publication and keep old source storage protected until accepted source reads are quiescent.
+- Avoid a blanket XACE `DixWriteAccess` denial; keep server-mediated core/Render/DRI2 copy paths subject to Damage and queue-ordering guarantees.
+
+Fresh Xserver source inspection at `master` HEAD `366434b94001037a44f598a2fe084e2be297d524` found an additional DRI3 export route not previously recorded:
+- `DRI3BuffersFromPixmap` in `Xext/dri3/dri3_request.c` is a separate multi-plane export request, also performs `DixWriteAccess`, and sends one or more FDs before its reply. It must be gated like `BufferFromPixmap`; exposure becomes sticky after the first successful FD handoff, even if a later FD or reply fails.
+- `DRI3BufferFromPixmap` similarly sends its FD before the reply; mark exposure when the FD handoff succeeds, not after reply completion.
+- Both DRI2 `GetBuffers` and `GetBuffersWithFormat` use the common reply helper. A Pixmap drawable may receive `DRI2BufferFrontLeft`, while Window replies filter it. Mark or reject only when the Pixmap reply contains FrontLeft; do not blanket-block server-mediated `DRI2CopyRegion`.
+- The GLX DRI2 loader calls the internal `DRI2GetBuffers()` helper directly, bypassing the DRI2 protocol reply helper. GLX MakeCurrent resolves draw and read drawables separately; the candidate hook therefore checks/marks only a direct-rendering Pixmap in the draw role before the driver MakeCurrent path. Read-role-only use, including read-only texture-from-pixmap, remains allowed. The common DRI2 helper itself cannot distinguish these roles.
+
+Implementation details intentionally remain open: private-key placement, helper signatures, locking, exact error mapping, physical-storage identity across backend aliases/imports, and a complete audit of other direct exporters. No Xserver implementation or feature branch changes were made.
+
+Current Xserver live comparison: `feature/hdr-color-management` is 55 ahead / 2 behind `master`, merge base `ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`; PR #4240 remains untouched. The HDR branch and PR are not being changed as part of this protocol-spec work.
