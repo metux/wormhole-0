@@ -3108,3 +3108,16 @@ Source findings:
 - `PixmapShareToSecondary()` / `SetSharedPixmapBacking()` can make distinct Pixmap objects refer to shared physical storage; `PixmapRec::primary_pixmap` records one such relationship. The provider must propagate one storage identity/exposure record across these aliases or exclude them from Surface eligibility.
 
 No Xserver source or HDR feature-branch changes were made. The private-key/hook design remains a candidate; startup registration ordering, per-screen hook lifecycle, and DDX/shared-backing behavior still need verification before implementation.
+
+## 2026-12-02 — DRI2 PRIME shared backing is a separate Surface writer queue
+
+Follow-up source audit at Xserver master `366434b94001037a44f598a2fe084e2be297d524` found a concrete use of the shared-Pixmap alias path:
+- `DRI2UpdatePrime()` starts from `GetDrawablePixmap(pDraw)`, so for a redirected Window it can use the current Composite backing Pixmap. It calls `PixmapShareToSecondary()` and caches the secondary Pixmap while `primary_pixmap` still matches.
+- modesetting `ms_dri2_copy_region2()` calls `DRI2UpdatePrime()` for a FrontLeft copy when the drawable screen differs from the DRI2 screen, then performs the server-mediated copy through the secondary-screen drawable.
+- generic DRI2 `dri2_copy_region()` reports Damage on the original drawable after the driver copy returns. This confirms a dirty notification, but does not prove that the primary-screen IRIS snapshot queue is ordered after the secondary GPU write or that later writes cannot overlap the snapshot.
+
+Added this explicit case to iris-proto spec §§3.2.8–3.2.9 in commit `430ecc026eb68ab1dd4e0beee0bfe56f1bd580dc` (branch `dev`, now 85 ahead / 0 behind master). Exact-head Actions/status lookup has not yet been refreshed for this commit.
+
+Interpretation: this is a server-mediated writer, not a client-visible direct export, so it must not set the sticky `EXPOSED` state. It is nevertheless a distinct writer queue and a shared-storage alias: the storage record must cover both Pixmap objects, and the affected Window's Surface path must remain unsupported until the backend proves two-sided ordering across primary/secondary queues. Damage alone is not that proof.
+
+No Xserver source or HDR feature-branch changes were made.
