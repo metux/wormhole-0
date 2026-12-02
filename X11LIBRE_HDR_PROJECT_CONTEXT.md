@@ -2575,3 +2575,69 @@ Spec update:
 Next design question: identify which real Xserver producer paths can provide
 both revision-completion and write-exclusion/serialization guarantees, rather
 than merely exporting a one-shot completion fence.
+
+
+## 2026-12-02 — CompositeNameWindowPixmap writable-alias risk
+
+A further read-only audit of Xserver master
+`366434b94001037a44f598a2fe084e2be297d524` found a potential
+external writer path for a manually redirected Window's backing Pixmap.
+
+### Composite naming is not redirect-owner-exclusive
+
+`SingleCompositeNameWindowPixmap()` in
+`Xext/composite/compext.c`:
+- checks the caller's Window attribute access and that the Window is viewable
+  and Composite-redirected;
+- obtains the current `GetWindowPixmap()`;
+- applies the ordinary XACE resource-creation check;
+- increments the Pixmap refcount and installs a Pixmap resource for the
+  requesting client.
+
+It does not compare the requesting client with the owner of the effective
+Composite manual-redirection registration. Thus the same backing Pixmap may
+be exposed through resource aliases belonging to clients other than the
+redirect owner (subject to normal XACE policy). A Pixmap ref protects object
+lifetime but does not make the underlying storage read-only.
+
+### DRI2 Pixmap-drawable path
+
+The modesetting DRI2 source has a concrete path worth treating as a potential
+direct writer:
+- `ms_dri2_create_buffer2()` uses `get_drawable_pixmap()` for
+  `DRI2BufferFrontLeft`. For a Window this resolves to
+  `GetWindowPixmap()`; for a Pixmap drawable it resolves to that
+  Pixmap itself.
+- DRI2's `validDrawable()` accepts both Window and Pixmap drawables.
+- `send_buffers_reply()` suppresses the real FrontLeft buffer only
+  when the drawable is a Window. It does not suppress FrontLeft for a Pixmap
+  drawable.
+- Consequently, a client that has a Composite-named backing Pixmap can
+  potentially request that Pixmap through the DRI2 Pixmap-drawable path and
+  receive the FrontLeft buffer metadata/name for direct rendering.
+
+This establishes a plausible external write route for the modesetting DRI2
+path. It is not yet a complete cross-driver audit, nor proof that every
+possible direct write is reported through Damage. Other DDX/DRI2 implementations
+and DRI3/GLX pixmap behavior still need inspection.
+
+### Design consequence
+
+The Context owner's ownership of Composite manual redirection does not imply
+exclusive write ownership of the source Pixmap. The initial IRIS profile
+must not assume that the source remains stable during a snapshot or that
+Damage observes writes through externally exposed aliases. It must either
+establish/enforce write exclusion and serialization (including aliases or
+buffer exports created before subscription), or integrate a proven
+synchronization and dirty-reporting path for those writers. Otherwise the
+affected source path is unsupported. Do not treat refcounting or XID
+invalidation as write exclusion.
+
+Spec commit:
+`X11Libre/iris-proto:dev` commit
+`0542d9e27eb539f05381120146585ae9f70663ec` records this provisional
+writable-alias risk and the requirement to audit/enforce source write
+exclusion. The diff was reviewed and changes only `spec/irisproto.md`.
+No Xserver implementation, HDR feature branch, or PR #4240 was changed.
+The exact-head workflow lookup and combined status returned no CI runs or
+statuses for this commit; it is not CI-verified.
