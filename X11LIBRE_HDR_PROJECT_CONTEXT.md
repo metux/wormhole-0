@@ -3379,3 +3379,40 @@ Spec follow-up:
 - Latest spec commit: `78f405be281927aee0be1a4bd9e6833eaccc5511`.
 - Exact-head push workflow lookup not yet returned any runs; not CI-verified.
 - No Xserver source changes, no HDR feature-branch changes, no PR #4240 changes.
+
+
+## 2026-12-02 — Final DRI2 PRIME writer-path correction: GLX internal callers
+
+Further inspection of `Xext/glx/glx_dri/glxdri2.c` and
+`Xext/glx/glxcmds.c` corrected two earlier assumptions:
+
+- `copy_box()` calls `DRI2CopyRegion()` from
+  `__glXDRIdrawableCopySubBuffer()`, `__glXDRIdrawableWaitGL()`, and
+  `dri2FlushFrontBuffer()`. These write to FrontLeft:
+  BackLeft -> FrontLeft for CopySubBuffer; FakeFrontLeft -> FrontLeft for
+  WaitGL and loader flushFrontBuffer.
+- `__glXDisp_WaitGL()` performs `glFinish()`, invokes the drawable's
+  WaitGL callback, then returns `Success` without a reply.
+  `__glXDisp_CopySubBufferMESA()` likewise invokes CopySubBuffer and
+  returns `Success` without a reply. The loader flush callback is not
+  tied to client output. These callsites do not guarantee an OS
+  `FlushClient()` / `FlushCallback` boundary.
+- Direction correction: DRI2 FakeFrontLeft initialization and swap-completion
+  refresh, and GLX WaitX, copy FrontLeft -> FakeFrontLeft. They read the
+  shared FrontLeft backing; they are not writers to it.
+
+Updated technical conclusion:
+- All audited writes whose destination is DRI2 FrontLeft still converge on
+  modesetting `ms_dri2_copy_region2()`. This is the reliable common point.
+- The robust candidate is to enqueue the reverse snapshot-completion wait
+  before CopyArea, then flush the secondary GLAMOR context and export the
+  writer fence after CopyArea but before returning from this DDX callback.
+  This covers both DRI2 protocol and GLX-internal callsites.
+- The OS `FlushCallback` cannot be the sole correctness boundary. At most
+  it can optimize a subset of protocol-output paths. Per-copy fences may
+  cost more; batching needs another explicit boundary proven to cover every
+  caller.
+- Latest spec commit is `X11Libre/iris-proto:dev`
+  `78f405be281927aee0be1a4bd9e6833eaccc5511`. Exact-head push workflow
+  lookup returned no runs; not CI-verified.
+- No Xserver source changes, no HDR feature-branch changes, no PR #4240 changes.
