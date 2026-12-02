@@ -3017,3 +3017,30 @@ The spec was clarified in iris-proto commit
 Exact-head workflow lookup and combined status returned no CI runs/statuses;
 not CI-verified. Only spec/irisproto.md changed; Xserver source and PR #4240
 remain untouched.
+
+
+### EXA and cursor contract refinements
+
+The EXA audit was refined against include/exa.h and the in-tree EXA call sites:
+
+- EXA core calls exaMarkSync() after ordinary accelerated operations. Drivers
+  must additionally call it when their UploadToScreen() or DownloadFromScreen()
+  callbacks are asynchronous. exaWaitSync() calls the required driver
+  WaitMarker before CPU code relies on framebuffer contents.
+- exaPixmapDirty() is not a generic DDX writer-notification API. It is an EXA
+  internal helper used by EXA migration/glyph-cache paths to mark pixmap
+  updates; it calls DamageDamageRegion(). It should not be presented as a
+  substitute for a driver-specific source-writer hook.
+- The IRIS Damage object should be created with isInternal=FALSE so the
+  DamageDrawInternal() scope suppresses software cursor drawing. The only
+  in-tree DamageDrawInternal() use is miSprite's software cursor path;
+  hardware cursor planes are not Window backing-Pixmap content.
+
+Spec commits after 6983ef10aa04a9f798456f9d57abae407d6e990a:
+- d04f3d321c6b399380c90f7efbb1104d8a3b70ff — correct exaPixmapDirty() role.
+- 7be40ce61ac72a10c5a4267c8407552adcf608de — clarify EXA MarkSync ownership.
+- d44f9f0d21eba5e45c45bd67bed06baaf86facd1 — exclude internal software cursor damage.
+
+Latest iris-proto:dev HEAD is d44f9f0d21eba5e45c45bd67bed06baaf86facd1.
+Exact-head workflow lookup and combined status still need to be refreshed;
+no Xserver source changes were made.
