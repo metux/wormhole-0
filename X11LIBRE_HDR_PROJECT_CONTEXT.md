@@ -2096,3 +2096,16 @@ The proposal still needs owner review, especially:
 
 No Xserver source, feature branch, or PR #4240 was changed. No request/event
 opcodes or wire layouts were assigned.
+
+
+Follow-up refinement after the CI checkpoint:
+- Latest `iris-proto:dev` HEAD is now
+  `4bc0e99211b7daede7ad7af12a98301b4e0d17aa` (45 ahead / 0 behind master).
+- The proposal now explicitly permits a new context to claim the screen while
+  old acquired leases from a destroyed/disconnected context remain quarantined.
+  Those old leases cannot publish or acquire new content. This avoids making
+  screen ownership wait for unrelated consumer completion.
+- CI is green for `84643311c25accf93cd42086dbbdff6bc2e2ee0e` (run
+  `46919880676`, all steps successful). No workflow run for the final
+  follow-up commit `4bc0e99211b7daede7ad7af12a98301b4e0d17aa` was visible
+  at the last query, so that exact HEAD is not yet CI-verified.
