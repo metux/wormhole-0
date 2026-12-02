@@ -2500,3 +2500,78 @@ pixels to be included in the parent Surface. Full-window transform v1 can
 tolerate the false positives; backing-Pixmap-only tracking is a possible
 future optimization if registration can be maintained safely across
 `SetWindowPixmap`.
+
+
+## 2026-12-02 — External producer-fence import and immutable source snapshot boundary
+
+Continued the source-synchronization investigation against
+`X11Libre/xserver:master` at
+`366434b94001037a44f598a2fe084e2be297d524`, and checked the relevant
+Khronos EGL and Linux dma-buf synchronization specifications.
+
+### EGL native-fence import candidate
+
+- `EGL_ANDROID_native_fence_sync` supports importing a `sync_file` FD
+  through `eglCreateSyncKHR()` with the
+  `EGL_SYNC_NATIVE_FENCE_FD_ANDROID` attribute. EGL takes ownership of
+  the supplied FD; the caller must not use it after successful creation.
+- To order later transform work in the current EGL client API context without
+  blocking the calling thread, the backend also needs
+  `EGL_KHR_wait_sync` / `eglWaitSyncKHR()` or EGL 1.5 core
+  `eglWaitSync()`, plus server-wait support from the bound client API.
+  This is distinct from `eglClientWaitSyncKHR()`, which blocks the
+  caller.
+- The EGL specification permits a server-side wait to be implemented by the
+  CPU or GPU; the API does not guarantee a hardware-only wait or a
+  non-blocking Xserver implementation thread.
+- Source search in the audited Xserver tree found only glamor native-fence
+  export (`glamor_egl_flush_fence_fd()`). There is no existing
+  corresponding import/wait implementation for IRIS source acquire. This is
+  therefore a concrete implementation candidate, not an existing capability.
+
+### Important source-write race
+
+An acquire fence only orders the transform after the producer work represented
+by that fence. It does not prevent later producer work in another context or
+queue from modifying the same backing storage while the transform reads it.
+A correct immutable snapshot needs both:
+1. all writes belonging to the selected source revision ordered before the
+   snapshot read; and
+2. later writes prevented from mutating that storage until the snapshot read
+   has completed, or the source must already be an immutable version.
+
+Buffer/Pixmap references protect object lifetime, not content against concurrent
+writes.
+
+Linux dma-buf sync-file ioctls provide useful pieces:
+- `DMA_BUF_IOCTL_EXPORT_SYNC_FILE` with `DMA_BUF_SYNC_READ`
+  snapshots current writer dependencies;
+- `DMA_BUF_IOCTL_IMPORT_SYNC_FILE` with `DMA_BUF_SYNC_READ`
+  inserts a read fence so subsequent implicitly synchronized writers wait for
+  it.
+
+However, the export/import pattern is not atomic. Kernel documentation
+explicitly requires userspace serialization against concurrent submissions
+for that pattern. It cannot be assumed to provide a race-free snapshot
+boundary for arbitrary X11 clients or explicit-sync producers. Any backend
+proposal must prove the required serialization for the actual producer path;
+otherwise that Surface path is unsupported.
+
+Spec update:
+- `X11Libre/iris-proto:dev` commit
+  `3c636f7d781956625ca154b4510e20ecbd17a2bf` records the EGL import/wait
+  candidate, its limits, the two-sided source-snapshot requirement, and the
+  dma-buf export/import caveat.
+- Follow-up formatting-only commit:
+  `24284e97d2e73bafa395da35f3813baaa527e38c`.
+- Final diff was reviewed; both commits touch only
+  `spec/irisproto.md`. No wire opcodes/layouts, Xserver source, HDR
+  implementation branch, or PR #4240 were changed.
+- `iris-proto:dev` is 60 commits ahead / 0 behind master. Exact-head
+  workflow-run lookup and combined commit status returned no runs/statuses for
+  `24284e97d2e73bafa395da35f3813baaa527e38c`; this head is not
+  CI-verified.
+
+Next design question: identify which real Xserver producer paths can provide
+both revision-completion and write-exclusion/serialization guarantees, rather
+than merely exporting a one-shot completion fence.
