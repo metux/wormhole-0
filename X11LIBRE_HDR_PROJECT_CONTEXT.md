@@ -2685,3 +2685,40 @@ enforce exclusive/read-only backing-pixmap access during subscription (and
 account for pre-existing aliases/FD exports), or explicitly restrict Surface
 support to producer paths with independently proven synchronization and
 dirty tracking. No implementation approach has been selected.
+
+
+## 2026-12-02 — Candidate IRIS source-Pixmap write protection
+
+Further inspection confirmed that Xserver's XACE resource-access mechanism
+can mediate client access to Pixmap aliases: dixLookupResourceByType() calls
+XaceHookResourceAccess() for each client resource lookup, passing the
+resource value and requested access mask. XaceRegisterCallback() can attach
+an in-tree callback to XACE_RESOURCE_ACCESS; the resource record includes
+client, resource type/value, and access_mode. This provides a plausible
+internal enforcement point for a read-only source Pixmap, subject to callback
+ordering and compatibility review.
+
+A candidate (not approved) initial-profile strategy is now recorded in
+iris-proto spec §3.2.6:
+- Track sticky per-Pixmap exposure for the lifetime of the backing storage.
+- Reject subscription if the current source Pixmap was already named/exported;
+  deleting the XID cannot revoke a previously exported FD/driver handle.
+- On successful subscription, mark the source Pixmap read-only for
+  client-visible aliases: allow reads, deny access masks containing
+  DixWriteAccess. This blocks DRI3 BufferFromPixmap, DRI2 GetBuffers and
+  ordinary drawable writes through those aliases.
+- Keep the old source protected until in-flight source reads are quiescent;
+  protect replacement storage before it becomes the new source, and suspend
+  if the replacement was already exposed.
+- Audit every alias/export path, XACE callback ordering, and compatibility
+  effects before adopting this approach.
+
+Latest spec commits:
+- fa42a1f9be1eb8d599a47a440a5f52c59c162e47 — candidate write-protection
+  strategy.
+- 5b573bf8b6903c659bbf64596da4e270ecaee6ed — formatting-only cleanup.
+Latest iris-proto:dev HEAD is 5b573bf8b6903c659bbf64596da4e270ecaee6ed,
+66 commits ahead / 0 behind master. Exact-head workflow lookup and combined
+status returned no CI runs/statuses; this head is not CI-verified. No Xserver
+source, HDR feature branch, or PR #4240 was changed. The write-protection
+approach remains a candidate only, not an owner-approved decision.
