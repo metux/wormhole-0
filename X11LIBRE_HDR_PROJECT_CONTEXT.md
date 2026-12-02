@@ -3131,3 +3131,7 @@ Updated iris-proto spec in commit `7bcab6201c2492463fe7746a11d16f017b5aea9d`:
 - DRI2 PRIME Damage is only a dirty indication. It must not immediately launch a cross-queue snapshot; the provider must wait for the writer submission boundary and establish a two-sided primary/secondary dependency, or mark that Window's Surface path unsupported.
 
 This reinforces that Damage is not a completion fence. No Xserver source changes were made.
+
+Spec branch refresh after the DRI2 PRIME ordering clarification:
+- Final content commit: `7bcab6201c2492463fe7746a11d16f017b5aea9d`; follow-up line-wrap-only commit: `681ea716ac4cf3bf7a73fd755076393f0606c9e8`.
+- Current `X11Libre/iris-proto:dev` HEAD: `681ea716ac4cf3bf7a73fd755076393f0606c9e8`, 87 ahead / 0 behind master (`f3dd6fc2909e1266cdf1baa4371e22c35008f718`). Exact-head workflow lookup and combined status return no runs/statuses; not CI-verified.
