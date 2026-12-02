@@ -2371,3 +2371,45 @@ participate in Damage, but they are not an exhaustive audit of every glamor,
 DRI3, DDX, or vendor-driver write path. The specification correctly leaves
 coverage as a per-path support requirement rather than assuming Damage is
 universally complete.
+
+
+## 2026-12-02 — Surface source synchronization audit
+
+Continued the Xserver master audit at
+`366434b94001037a44f598a2fe084e2be297d524`:
+
+- `glamor_block_handler()` calls `glamor_flush()`; the latter calls
+  `glFlush()` when glamor has pending work. This submits commands but does
+  not wait for GPU completion.
+- The glamor X Sync fence wrapper also calls `glamor_flush()` before
+  triggering the underlying Sync fence. It provides submission/ordering
+  behavior, not a GPU-completion guarantee.
+- `glamor_finish()` calls `glFinish()`, which waits for completion of the
+  current GL context. It is a blocking whole-context operation and is not a
+  suitable per-Surface-update default.
+- `include/dri3.h` defines backend-provided `dri3_syncobj` operations for
+  timeline point checks, sync-file fence export/import, signaling, and
+  eventfd notification. Glamor's DRI3 syncobj implementation uses DRM
+  syncobj transfer/import/export operations. Present's synchronized path
+  consumes the syncobj interface. This is available only where the relevant
+  DRI3/backend support exists; it is not a universal IRIS synchronization API.
+
+The spec was refined in
+`X11Libre/iris-proto:dev/spec/irisproto.md` by commit
+`105d9d4b21eeecbbcba06a696c8d2f345544e1e2`:
+
+- Do not treat Damage callback, `glFlush()`, glamor block-handler flush, or
+  the current glamor X Sync fence wrapper as GPU completion.
+- Do not use global blocking `glFinish()` as the routine Surface strategy.
+- Prefer proven same-queue ordering for server writes followed by the
+  transform; require an explicit backend fence for cross-queue or external
+  writes.
+- A narrow server-internal backend synchronization capability is a candidate;
+  do not bind IRIS wire identity to a DRI3 syncobj XID or require Present.
+- If source ordering and producer-fence export cannot be established, the
+  affected Surface path is unsupported.
+
+The commit diff was reviewed and contains only this synchronization
+clarification in §3.2.6. No wire ABI or Xserver implementation was changed.
+No exact-head workflow run or commit status was visible at the time of this
+update; this spec revision is not yet CI-verified.
