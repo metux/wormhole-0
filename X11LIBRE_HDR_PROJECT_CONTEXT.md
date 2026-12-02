@@ -2349,3 +2349,25 @@ revision as CI-verified until a matching run is observed.
 
 No changes were made to `X11Libre/xserver`, its HDR feature branch, or PR
 #4240.
+
+
+Additional Damage-path spot checks at the same Xserver master HEAD:
+
+- `glamor/glamor_compositerects.c` explicitly calls
+  `DamageRegionAppend()` and `DamageRegionProcessPending()` because
+  CompositeRects is not otherwise tracked by Damage.
+- `glamor/glamor_xv.c` reports its written clip with
+  `DamageDamageRegion()` after the GL draw.
+- modesetting `dri2.c` reports the full front Pixmap after EGL buffer
+  exchange; modesetting `driver.c` reports dirty secondary destination
+  regions and processes them after the dirty synchronization path.
+- Present's successful flip-to-copyback path also reports the update through
+  `DamageDamageRegion()`; for a manually redirected Window, the ordinary
+  Present flip eligibility check rejects the redirected backing Pixmap and
+  the CopyArea path is used instead.
+
+These examples show that several accelerated/driver paths explicitly
+participate in Damage, but they are not an exhaustive audit of every glamor,
+DRI3, DDX, or vendor-driver write path. The specification correctly leaves
+coverage as a per-path support requirement rather than assuming Damage is
+universally complete.
