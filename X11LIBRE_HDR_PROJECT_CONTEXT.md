@@ -2880,3 +2880,115 @@ Latest iris-proto:dev HEAD is
 Exact-head workflow lookup and combined status returned no CI runs/statuses;
 not CI-verified. Only spec/irisproto.md changed; Xserver source and PR #4240
 remain untouched.
+
+
+## 2026-12-02 — Direct-writer, PanoramiX and DDX audit follow-up
+
+Source audit was performed against current X11Libre/xserver:master
+366434b94001037a44f598a2fe084e2be297d524.
+
+### Direct writer routes through named Composite Pixmaps
+
+- DRI3 BufferFromPixmap in Xext/dri3/dri3_request.c looks up the Pixmap with
+  DixWriteAccess and exports the backing storage FD. That FD can outlive the
+  Pixmap XID. Exposure must be recorded when export succeeds and new exports
+  denied while the Pixmap is an active IRIS source.
+- ProcDRI2GetBuffers() in Xext/dri2/dri2ext.c uses
+  DixReadAccess | DixWriteAccess. send_buffers_reply() suppresses
+  DRI2BufferFrontLeft for Window drawables but does not suppress it for Pixmap
+  drawables. A Composite-named backing Pixmap can therefore be exposed through
+  the DRI2 Pixmap-drawable path. Mark exposure only when the returned buffers
+  include FrontLeft for a Pixmap drawable; do not block unrelated server-side
+  DRI2CopyRegion operations.
+- The GLX DRI2 loader in Xext/glx/glx_dri/glxdri2.c calls DRI2GetBuffers()
+  directly and independently filters FrontLeft for Window drawables, but not
+  Pixmap drawables. Thus normal GLX rendering to a redirected Window does not
+  receive its backing Pixmap, while a GLXPixmap used as a draw target can
+  expose its Pixmap to a direct renderer.
+- DoCreateGLXPixmap() in Xext/glx/glxcmds.c uses DixAddAccess, but GLXPixmap
+  creation alone is not write exposure: GLX texture-from-pixmap can be
+  read-only. The GLX MakeCurrent path resolves draw and read drawables
+  separately through __glXGetDrawable(). A role-aware check at the draw-target
+  call site can mark/reject writable Pixmap use while preserving read-only
+  texture-source use. Prior draw-target use must leave sticky exposure state
+  even after GLX context and XID destruction.
+- Render Pictures cache their underlying pDrawable, but Render destination
+  operations are server-mediated. Damage wraps Composite/Glyphs; other Render
+  primitives must use their explicit fb/EXA damage paths. They are source-write
+  paths to audit, not direct FD exports.
+
+### XACE is enforcement, not an exact grant ledger
+
+- DIX calls XaceHookResourceAccess() before returning a resource lookup.
+  AddCallback() prepends to the callback list and CallCallbacks() invokes
+  every callback, so callback order is reverse registration order.
+- An XACE callback can therefore observe a DixWriteAccess attempt before a
+  later-registered Security/SELinux callback denies it. A sticky bit set there
+  records attempted access, not necessarily a grant. This is safe but can
+  reject subscriptions unnecessarily.
+- If exact exposure accounting is needed, prefer a narrow DIX
+  post-XACE-success observer or producer-specific notification after a
+  successful DRI3 export, DRI2 FrontLeft reply, or GLX MakeCurrent draw-target
+  use. A blanket ban on all Pixmap DixWriteAccess is too broad: core drawing,
+  Render, and DRI2CopyRegion are server-mediated and can remain supported
+  when Damage and backend queue ordering are proven.
+
+### Composite naming and actual PanoramiX constraints
+
+- SingleCompositeNameWindowPixmap() explicitly calls the XACE DixCreateAccess
+  hook before adding its X11_RESTYPE_PIXMAP alias.
+- The PanoramiX naming path instead creates per-screen X11_RESTYPE_PIXMAP
+  resources via AddResource() and an outer XRT_PIXMAP resource containing a
+  PanoramiXRes. It does not call the Single helper's XACE create hook. Future
+  PanoramiX integration must track each underlying Pixmap pointer and
+  per-screen resource access, not only the outer logical XID.
+- More importantly, actual legacy PanoramiX multi-screen mode is incompatible
+  with the intended RandR/direct-rendering model in current Xserver master:
+  DRI2ExtensionInit(), dri3_extension_init(), and present_extension_init()
+  return without registering those extensions when PanoramiXIsEnabled(); the
+  Xorg DRI initializer also refuses direct rendering. Multi-screen
+  xf86RandR12Init() returns without initializing RandR (the one-screen case
+  disables PanoramiX instead).
+- Therefore do not equate IRIS's one-logical-screen model with enabling the
+  PanoramiX extension. The initial target should be one ordinary X ScreenRec
+  with its RandR outputs and PanoramiX disabled. Actual PanoramiX multi-screen
+  support remains deferred and requires separate integration work.
+
+### Damage and backend support envelope
+
+- DamageDamageRegion() internally performs Append then ProcessPending.
+  Existing callers include glamor Xv after GL drawing, exaPixmapDirty(),
+  Composite geometry/repaint bookkeeping, Present flip completion, XDamage
+  client requests, and xf86 rotation. Several are conservative/geometry
+  notifications rather than source writes.
+- Explicit in-tree Append/ProcessPending paths include fb software
+  trapezoids/triangles, EXA CompositeRects, glamor CompositeRects, DRI2 PRIME
+  copy damage, modesetting dirty-pixmap copies, and modesetting DRI2
+  front-buffer damage. EXA trapezoids/triangles route their final destination
+  write through CompositePicture; fb software trap writes report directly.
+  The Damage layer wraps ordinary GC operations and Render Composite/Glyphs.
+- Damage may include child-window damage, Composite border-clip/CopyWindow
+  geometry regions, and explicit XDamage client regions. Treat it as a
+  conservative dirty hint; false-positive full refreshes are acceptable in
+  the initial profile.
+- Software fb is synchronous where the relevant paths are Damage-covered.
+  Glamor writes and snapshot copies on the same screen GL context are ordered;
+  glamor_egl_flush_fence_fd() exports a native-fence sync_file for prior work
+  in that context. Cross-context/queue use needs fence import/wait or another
+  proven two-sided dependency; no generic IRIS EGL-fence import/wait path was
+  found.
+- EXA requires same ordered driver queue or a CPU snapshot after
+  exaWaitSync()/WaitMarker. This is screen-wide completion, not a per-Pixmap
+  fence. Vendor/private DDX and video-engine paths remain unsupported until
+  both dirty reporting and synchronization are proven.
+
+Latest X11Libre/iris-proto:dev HEAD is
+a7553d005d2464e4932c9df303349c1ad1b3c6c7, 76 commits ahead / 0 behind
+master. The latest commit records the XACE callback-order correction,
+PanoramiX/RandR/DRI constraints, and provisional per-backend support envelope.
+Exact-head workflow lookup and combined status returned no CI runs or
+statuses; it is not CI-verified. Only spec/irisproto.md changed. No Xserver
+implementation, feature/hdr-color-management, or PR #4240 was changed. The
+feature branch remains 55 ahead / 2 behind Xserver master (merge base
+ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8). All enforcement and backend
+decisions above remain provisional; no wire layout or opcode was assigned.
