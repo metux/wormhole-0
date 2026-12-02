@@ -2413,3 +2413,80 @@ The commit diff was reviewed and contains only this synchronization
 clarification in §3.2.6. No wire ABI or Xserver implementation was changed.
 No exact-head workflow run or commit status was visible at the time of this
 update; this spec revision is not yet CI-verified.
+
+
+## 2026-12-02 — Native-fence and Damage listener refinement
+
+Further source audit at Xserver master
+`366434b94001037a44f598a2fe084e2be297d524` refined two details.
+
+### Existing glamor asynchronous completion fence
+
+- `glamor_egl_flush_fence_fd()` in `glamor/glamor_egl.c` checks
+  `EGL_ANDROID_native_fence_sync` and `EGL_KHR_fence_sync`, makes the
+  glamor context current, creates an EGL native fence, calls `glFlush()`
+  to submit it, and exports it through `eglDupNativeFenceFDANDROID()`.
+  The resulting sync_file FD signals after the GL work preceding the fence
+  completes. This is different from treating `glFlush()` alone as
+  completion.
+- The helper is exported in `include/glamor.h`. The modesetting DDX loads
+  it dynamically and `ms_present_flush_fenced()` uses it for fenced
+  Present copies. If it is unavailable or fails, that Present caller falls
+  back to `glamor_finish()`/`glFinish()`, a blocking whole-context wait.
+- Modesetting only advertises Present explicit-sync capability when glamor
+  exposes the helper and its DRI3 timeline syncobj support is available.
+  The native-fence export helper itself is based on EGL native-fence
+  extensions and is not intrinsically the same thing as DRI3 timeline
+  syncobj support.
+- This provides a concrete non-blocking fence for work ordered in glamor's
+  own EGL/GL context. It does not automatically order client DRI3 queues,
+  other GL contexts, video engines, or driver-private writes before that
+  fence. Those require an imported/acquire dependency or another
+  backend-proven ordering guarantee.
+- Xserver currently has the EGL native-fence export helper, but the audit
+  found no corresponding use of EGL native-fence import/wait for IRIS-style
+  source acquire. That path and its backend capability still need
+  investigation. Do not claim external queue wait support based solely on
+  the export helper.
+- Consequence: the spec now distinguishes bare `glFlush()` (submission
+  only) from an exported EGL native fence (asynchronous completion of
+  preceding work in that context). It retains the rule against routine
+  `glFinish()` and does not make DRI3 XIDs or Present part of IRIS wire
+  semantics.
+
+Spec commit: `c651b78a34ea84cf52381fec3e64f20ebefcc4c2`
+(`spec: refine glamor native-fence synchronization model`).
+
+### Damage callback re-arm semantics
+
+- `DamageReportNonEmpty` accumulates damage and invokes the callback only
+  when its accumulated region transitions from empty to non-empty. It does
+  not clear/re-arm the region after callback.
+- If IRIS uses this level only as a dirty hint, its callback must set the
+  pending dirty state and call `DamageEmpty()` before returning, or later
+  damage can fail to schedule another update. Alternatively use
+  `DamageReportRawRegion` and own all coalescing state in IRIS.
+- `DamageSetReportAfterOp(TRUE)` controls callback timing after wrapped
+  drawing operations; it does not change the report-level accumulation
+  semantics.
+- `DamageDrawInternal()` is used in the current tree by the software
+  sprite/cursor path. Non-internal Damage listeners are intentionally
+  suppressed while that internal-draw scope is active, which is appropriate
+  for excluding cursor overlay drawing from Window source content, but this
+  policy must be considered when validating other internal drawing paths.
+- The Damage implementation explicitly documents that Window Damage includes
+  damage to children. This may cause conservative extra dirty notifications
+  for a parent Surface whose own backing samples did not change; the initial
+  full-transform profile can tolerate false positives, but this should be
+  revisited if update cost becomes material.
+- `damageSetWindowPixmap()` moves Window-registered Damage listeners from
+  the old backing Pixmap to the replacement Pixmap. Window destruction
+  destroys its registered Damage objects.
+
+Spec commit: `7fb14d8f2ff152b511c3e192889b15b9f711f06b`
+(`spec: define Damage listener rearm semantics`). Diff reviewed; it contains
+only the intended addition in §3.2.6. Latest branch status at this check:
+58 commits ahead / 0 behind master. No exact-head workflow run or commit
+status was visible for this revision, so it is not CI-verified.
+
+No Xserver source, HDR branch, or PR #4240 was changed.
