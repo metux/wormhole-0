@@ -2818,3 +2818,31 @@ supported DDX writer queue and Damage path. Latest iris-proto:dev HEAD is
 Exact-head workflow lookup and combined status returned no CI runs/statuses;
 not CI-verified. Only spec/irisproto.md changed; Xserver source and PR #4240
 remain untouched.
+
+
+## 2026-12-02 — DRI2/Present redirected-Window direct-write audit
+
+Read-only audit of Xserver master found that ordinary DRI2/Present Window
+rendering does not hand the Composite backing Pixmap directly to the client:
+- DRI2 GetBuffers suppresses the real FrontLeft buffer for Window drawables.
+- DRI2CanFlip() rejects a Window when its current GetWindowPixmap() differs
+  from the root Window's Pixmap; a manually redirected Window therefore
+  cannot use the ordinary DRI2 flip path.
+- DRI3 Present's flip check likewise rejects a Window whose current Pixmap is
+  neither the screen Pixmap nor Present's flip Pixmap.
+- Those paths copy client-rendered buffers into the redirected Window through
+  server-side drawing operations such as CopyArea. The modesetting DRI2
+  CopyRegion path and Present copy path both use server-side drawing.
+
+This narrows the currently identified direct-writer route to a Composite-named
+Pixmap alias: DRI2 Pixmap drawables and DRI3 BufferFromPixmap can expose that
+storage. If the alias path is made read-only, ordinary DRI2/Present Window
+updates are server-mediated. Glamor operations are expected to be ordered on
+the screen's glamor context and reported through Damage; all DDX, non-glamor
+acceleration, video, and internal drawing paths still need a full audit.
+
+Spec commit f5db17eac3db3472bc06a99075806ad2523f28e5 records this narrowing.
+Latest iris-proto:dev HEAD is f5db17eac3db3472bc06a99075806ad2523f28e5,
+70 commits ahead / 0 behind master. Exact-head workflow lookup and combined
+status returned no CI runs/statuses; not CI-verified. No Xserver source,
+feature/hdr-color-management, or PR #4240 was changed.
