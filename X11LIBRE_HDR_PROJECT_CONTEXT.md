@@ -2992,3 +2992,28 @@ implementation, feature/hdr-color-management, or PR #4240 was changed. The
 feature branch remains 55 ahead / 2 behind Xserver master (merge base
 ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8). All enforcement and backend
 decisions above remain provisional; no wire layout or opcode was assigned.
+
+
+### Damage API follow-up: direct reports and internal drawing
+
+A further read-only audit found two details relevant to the listener contract:
+
+- DamageReportDamage() invokes the callback of the specific Damage object
+  directly; it does not defer through pendingDamage when
+  DamageSetReportAfterOp(TRUE) is enabled. The XDamage client request calls it
+  on the target's Damage object, so it can produce a dirty notification
+  without changing pixels. Xephyr also calls it after a colormap update, but
+  on its own internal screen-Pixmap Damage object created with a NULL report
+  callback; that call does not notify other Damage listeners such as IRIS.
+- DamageDrawInternal() is used in-tree by miSprite's software cursor path.
+  It suppresses non-internal Damage listeners during cursor drawing. An IRIS
+  listener intended to represent Window content without the cursor should use
+  isInternal=FALSE. No other in-tree DamageDrawInternal() call sites were
+  found.
+
+The spec was clarified in iris-proto commit
+6983ef10aa04a9f798456f9d57abae407d6e990a. Latest iris-proto:dev HEAD is now
+6983ef10aa04a9f798456f9d57abae407d6e990a (78 commits ahead / 0 behind master).
+Exact-head workflow lookup and combined status returned no CI runs/statuses;
+not CI-verified. Only spec/irisproto.md changed; Xserver source and PR #4240
+remain untouched.
