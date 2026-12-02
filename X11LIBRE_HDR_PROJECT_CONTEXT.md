@@ -2722,3 +2722,45 @@ Latest iris-proto:dev HEAD is 5b573bf8b6903c659bbf64596da4e270ecaee6ed,
 status returned no CI runs/statuses; this head is not CI-verified. No Xserver
 source, HDR feature branch, or PR #4240 was changed. The write-protection
 approach remains a candidate only, not an owner-approved decision.
+
+
+## 2026-12-02 — XACE enforcement feasibility and Composite semantics
+
+The Composite protocol documentation confirms that NameWindowPixmap is
+valid when a Window is redirected by any client; it is not restricted to the
+manual-redirection owner. This is intentional protocol behavior, not merely
+an omitted owner check. Spec clarification committed as
+0cd29a051d2035bc5b2f123706214fb7c4bdc3e9.
+
+XACE source audit:
+- dixLookupResourceByType() and dixLookupResourceByClass() invoke
+  XaceHookResourceAccess() for client resource lookups.
+- dixLookupDrawable() delegates to dixLookupResourceByClass(), so DRI2's
+  Pixmap drawable lookup passes through the same resource-access hook.
+- DRI3 BufferFromPixmap explicitly requests DixWriteAccess.
+- XaceRegisterCallback(XACE_RESOURCE_ACCESS, ...) is available to in-tree
+  modules. The callback receives the resource type/value and access mask.
+- The callback list invokes every callback; it does not short-circuit on a
+  prior failure. A new callback must set a failure status when denying access
+  and must never clear a failure set by another callback.
+
+This makes a per-Pixmap read-only access policy technically plausible without
+changing public ABI: allow read accesses and deny accesses containing
+DixWriteAccess for an IRIS-protected backing Pixmap. It would block DRI3
+BufferFromPixmap and DRI2 GetBuffers paths that request write access, as well
+as core writes through the named Pixmap alias. However, the Composite
+PanoramiX/Xinerama NameWindowPixmap path constructs per-screen Pixmap
+resources separately from SingleCompositeNameWindowPixmap and does not use
+that helper's XACE create-access call. Any sticky exposure tracking must
+explicitly cover both paths; do not assume one helper sees every alias.
+
+The strategy remains a candidate only. Still required: audit all alias/export
+paths and DDX-specific access, validate callback ordering with Security/SELinux
+hooks, assess GLX texture-from-pixmap and other read-only consumer compatibility,
+and define handling of old aliases/FDs and source replacement/quiescence.
+
+Latest iris-proto:dev HEAD remains
+0cd29a051d2035bc5b2f123706214fb7c4bdc3e9 (67 commits ahead / 0 behind master).
+Exact-head workflow lookup and combined status returned no CI runs/statuses;
+not CI-verified. Only spec/irisproto.md changed in this session; Xserver source,
+feature/hdr-color-management, and PR #4240 remain untouched.
