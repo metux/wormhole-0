@@ -1965,3 +1965,46 @@ compiled in both jobs.
 Current Xserver HEAD: 75f4fd39bc636c733c62d499cc4c6104df8078c3 (42 ahead / 0 behind master).
 Exact-head run 46710267351 is pending; no green exact-head result. PR #4240
 remains untouched.
+
+
+## 2026-12-02 — IRIS Surface architecture and handoff model
+
+The owner approved a separate compositor-facing IRIS Surface rather than
+extending or redefining the core Composite backing-Pixmap contract. The
+durable decision is
+`decisions/2026-12-02--separate-iris-surface-from-composite-pixmap.md`.
+
+- Existing CompositeNameWindowPixmap remains an ordinary core Pixmap with its
+  existing depth/storage/Drawable semantics. Composite continues to own
+  Window hierarchy, redirection, geometry, stacking, clipping and Damage.
+- IRIS Surface is a separate Window-associated compositor-facing content
+  interface exposing immutable generations. A generation retains the source
+  storage and color metadata needed by acquired consumers; replacement or
+  public-XID invalidation does not invalidate already acquired work.
+- This is an architectural decision only. Surface creation/resource identity,
+  compositor authorization, generation notification/acquire/release ABI,
+  transport details and implementation remain open owner gates.
+- The current IRIS protocol draft has a provisional two-phase handoff:
+  BufferReady without FDs, AcquireBuffer reply with descriptor/DMA-BUFs and
+  producer fence, and ReleaseBuffer with consumer release fence or explicit
+  NO_USE. It distinguishes logical content-generation lifetime from
+  physical buffer allocation/reuse lifetime. This is not a frozen wire ABI.
+- The candidate compositor authority model is an exclusive per-screen
+  compositor claim plus verification that the same client owns Composite
+  manual redirection for each subscribed Window. This remains a proposal;
+  automatic redirection, Xinerama and exact authorization/error behavior are
+  unresolved.
+- FD transfer must follow the owner's existing DRI3/Xtrans connection-FIFO
+  decision. No HDR-specific FD framing and no generic Xtrans/DIX or legacy
+  DRI3 changes.
+
+Current protocol repository:
+- `X11Libre/iris-proto:dev` HEAD
+  `2b96ccec3508a8618542b3cf1077565203b3c93e` (42 commits ahead / 0 behind
+  `master` at this checkpoint).
+- `spec/irisproto.md` records the Surface decision and provisional handoff
+  model in §3.2.6, plus the Pixmap association and queued-work lifetime rules.
+- Exact-head CI run `46918927375` passed all steps: configure, compile, tests,
+  install and pkg-config metadata verification.
+- No changes were made to `X11Libre/xserver`; PR #4240 remains untouched.
+- No wire opcodes/XML or Xserver implementation were created or authorized.
