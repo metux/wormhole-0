@@ -2490,3 +2490,13 @@ only the intended addition in §3.2.6. Latest branch status at this check:
 status was visible for this revision, so it is not CI-verified.
 
 No Xserver source, HDR branch, or PR #4240 was changed.
+
+
+Follow-up spec clarification: commit
+`7182e10a975225a47a2fe4e2fcfba5c6daadb98e` records that Xserver Window
+Damage may include child-Window changes. Such notifications can conservatively
+schedule an unnecessary parent Surface refresh, but must not cause child
+pixels to be included in the parent Surface. Full-window transform v1 can
+tolerate the false positives; backing-Pixmap-only tracking is a possible
+future optimization if registration can be maintained safely across
+`SetWindowPixmap`.
