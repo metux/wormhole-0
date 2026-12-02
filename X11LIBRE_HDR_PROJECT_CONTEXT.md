@@ -2197,3 +2197,26 @@ Exact-head CI update: run `46921839228` for
 `33e16dc3b95e3fc086ef7a8f4bcf2df9e0cfa481` completed successfully. All
 steps passed: dependency installation, Meson configure, compile, tests,
 install, and pkg-config/header/documentation metadata verification.
+
+
+Further Composite source detail (same Xserver master HEAD):
+- `compCreateWindow()` applies an active parent's Composite subwindow redirect
+  to a newly created child by calling `compRedirectWindow()` for each parent
+  subwindow registration.
+- `compWindowDestroy()` frees each per-Window Composite client resource
+  before restoring/destroying the redirected backing Pixmap. This gives a
+  natural ordering point for an internal revocation notification, provided
+  that the hook runs as part of the per-Window resource cleanup before the
+  backing Pixmap is restored.
+- The current Composite internal headers keep `CompWindowRec` and
+  `CompClientWindowRec` private to Composite. IRIS should not include
+  `compint.h` or depend directly on these layouts. A narrow query/observer
+  interface is preferable to exporting private structs.
+- Existing `compWindowDestroy()` cleanup and `compFreeClientSubwindows()`
+  demonstrate that the per-Window resource cleanup is reached for direct
+  redirects, subwindow redirects, client teardown, and Window destruction.
+  Reparenting goes through old-parent removal/new-parent registration paths,
+  so authorization should be re-evaluated after that operation settles.
+
+The final exact-head IRIS spec CI run `46921839228` completed successfully
+for `33e16dc3b95e3fc086ef7a8f4bcf2df9e0cfa481`.
