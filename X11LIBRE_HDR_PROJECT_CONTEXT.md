@@ -2273,3 +2273,9 @@ master. Exact-head CI run `46922180223` was queued at the last check.
 Preceding semantic-operation-flow HEAD
 `8c84636369e0e680f0326ea527c767401c0e1042` passed exact-head CI run
 `46922047139`. No Xserver implementation changes were made.
+
+
+Exact-head CI update: run `46922180223` for
+`e86992fac27fb311e38c99005259b77d61824d73` completed successfully. The
+full build job passed dependency installation, configure, compile, tests,
+install, and pkg-config/header/documentation metadata verification.
