@@ -2134,3 +2134,60 @@ details and per-Window authorization proposal. The spec commits are
 `3bc75b2dd4f123d62f343ebac72c121fe1018f35`. No wire opcodes or layouts
 were assigned. CI status for the latest spec head must be checked before
 claiming exact-head verification.
+
+
+## 2026-12-02 — Composite manual-redirection authorization/lifecycle analysis
+
+Owner-approved decisions remain limited to the separate IRIS Surface
+architecture, atomic Context create-and-screen-claim, and the intended
+one-large-logical-screen Xinerama behavior. Detailed per-Window authorization
+below remains a proposal.
+
+Refreshed Xserver `master` at
+`366434b94001037a44f598a2fe084e2be297d524` and inspected
+`Xext/composite/compalloc.c` and `Xext/composite/compext.c`:
+
+- `compRedirectWindow()` creates a per-client/per-Window resource record.
+  Only one manual redirect registration is allowed for a Window; the record
+  retains its owning client identity.
+- `compRedirectSubwindows()` creates the same per-Window registrations for
+  existing children and stores a parent subwindows resource. The
+  `compRedirectOneSubwindow()` path creates the corresponding per-Window
+  registration for children subsequently added/reparented under that parent.
+  Thus the effective authority check must inspect the child's actual manual
+  registration owner, not merely a parent resource or generic redirected
+  state.
+- `compUnredirectWindow()` and `compUnredirectSubwindows()` free the
+  client-owned resource. `compFreeClientSubwindows()` removes the per-window
+  registrations for all affected children. `compFreeClientWindow()` removes
+  the per-window record and can restore the parent pixmap when the last
+  registration disappears.
+- `SingleCompositeNameWindowPixmap()` takes the current
+  `GetWindowPixmap()`, increments that exact Pixmap's refcount, registers it
+  as a core Pixmap resource, and invokes the DDX hook. It does not substitute
+  a distinct FP16 Surface. This remains a key reason to keep IRIS Surface
+  separate from CompositeNameWindowPixmap.
+
+The current spec proposal now requires:
+- Context owner must also own the actual per-Window Composite manual redirect;
+  automatic redirect or another client's registration is insufficient.
+- Both direct `CompositeRedirectWindow` and parent
+  `CompositeRedirectSubwindows` ownership count when they result in the
+  Context owner's per-Window manual registration.
+- On reparent, authorization is re-evaluated after Composite has completed
+  old-parent removal/new-parent registration. Keep the subscription only if
+  the same Context owner still holds the effective per-Window manual redirect.
+- Unredirect, Composite resource destruction, disconnect, owner change, or
+  Window destruction revokes the subscription before Composite restores or
+  replaces its backing Pixmap. Unacquired generations are revoked; acquired
+  leases retain refs and remain quarantined/releasable.
+- Context cleanup and Composite cleanup must be idempotent and safe in either
+  resource-destruction order. A narrow internal owner-query/lifecycle hook is
+  a candidate; no public ABI or generic Composite dependency on IRIS is
+  proposed.
+
+Updated `iris-proto:dev/spec/irisproto.md` through
+`33e16dc3b95e3fc086ef7a8f4bcf2df9e0cfa481` (51 commits ahead / 0 behind
+master). Exact-head CI run `46921839228` was queued at the last check;
+preceding exact-head run `46921684897` passed. No Xserver source changes
+were made.
