@@ -2663,3 +2663,25 @@ e0b60b448c6d92fcc21b0f2db6defc6ff68ee656 to record this DRI3
 storage-export path. Its diff adds only the DRI3 paragraph to
 spec/irisproto.md. This commit is also not CI-verified; no matching
 workflow run or combined status was returned.
+
+
+## 2026-12-02 — IRIS writable-alias follow-up status
+
+Latest `iris-proto:dev` HEAD is
+`c9f290b900396577f03fabd1f492e08945409551` (64 commits ahead / 0 behind
+master). The latest commits this session record EGL native-fence import
+semantics and the two-sided source-snapshot requirement, Composite named
+Pixmap writable-alias risk, and DRI3 BufferFromPixmap FD export. The final
+diffs were reviewed; only `spec/irisproto.md` changed. A formatting-only
+follow-up removed an extra blank line. No matching CI workflow runs or
+combined statuses were returned for the exact latest head; it is not
+CI-verified.
+
+Current key design blocker: Composite redirection ownership does not provide
+exclusive write ownership of the Window backing Pixmap. CompositeNameWindowPixmap
+can expose it to other clients; DRI2 Pixmap drawables and DRI3 BufferFromPixmap
+can expose underlying storage to clients. Need to decide whether IRIS should
+enforce exclusive/read-only backing-pixmap access during subscription (and
+account for pre-existing aliases/FD exports), or explicitly restrict Surface
+support to producer paths with independently proven synchronization and
+dirty tracking. No implementation approach has been selected.
