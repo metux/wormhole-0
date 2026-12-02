@@ -2191,3 +2191,9 @@ Updated `iris-proto:dev/spec/irisproto.md` through
 master). Exact-head CI run `46921839228` was queued at the last check;
 preceding exact-head run `46921684897` passed. No Xserver source changes
 were made.
+
+
+Exact-head CI update: run `46921839228` for
+`33e16dc3b95e3fc086ef7a8f4bcf2df9e0cfa481` completed successfully. All
+steps passed: dependency installation, Meson configure, compile, tests,
+install, and pkg-config/header/documentation metadata verification.
