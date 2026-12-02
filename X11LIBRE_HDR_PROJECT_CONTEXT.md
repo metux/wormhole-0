@@ -2788,3 +2788,33 @@ latest iris-proto:dev HEAD is 0f230055868051d2380dc8e807dc594128c0a65f,
 68 commits ahead / 0 behind master. Exact-head workflow lookup and combined
 status returned no CI runs/statuses; not CI-verified. Only spec/irisproto.md
 changed; Xserver source and PR #4240 remain untouched.
+
+
+## 2026-12-02 — Provisional source-revision boundary
+
+The spec now records a provisional private-snapshot-copy boundary in
+iris-proto commit 465f1f6e17db8d75ee2f954f5a0da373b948b1b1:
+- Damage is only a dirty notification; it is neither a completion fence nor
+  the source-revision boundary.
+- Once dirty work is coalesced, copy the current backing Pixmap into a fresh
+  private snapshot Pixmap. The copy's position in the source-writer command
+  order defines the revision boundary. Transform only from that private
+  snapshot, never from the live Window backing Pixmap.
+- If source writers and snapshot copy share one ordered queue, earlier writes
+  precede the copy and later writes follow its source read. Synchronous
+  software copies similarly finish before subsequent server requests.
+- A separate asynchronous DDX queue requires two-sided serialization: wait
+  for prior writes and prevent later writes from overlapping the snapshot
+  read. A one-way acquire fence is insufficient; unsupported if the backend
+  cannot prove this.
+- Further Damage after the copy is queued belongs to a later revision and
+  schedules another private snapshot. Never mutate a snapshot already being
+  transformed. Every source writer must report through Damage or a narrow
+  dirty hook; DamageReportNonEmpty callbacks must call DamageEmpty() to re-arm.
+
+This remains provisional pending a complete audit of every in-tree and
+supported DDX writer queue and Damage path. Latest iris-proto:dev HEAD is
+465f1f6e17db8d75ee2f954f5a0da373b948b1b1 (69 commits ahead / 0 behind master).
+Exact-head workflow lookup and combined status returned no CI runs/statuses;
+not CI-verified. Only spec/irisproto.md changed; Xserver source and PR #4240
+remain untouched.
