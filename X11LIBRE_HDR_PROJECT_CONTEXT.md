@@ -2279,3 +2279,73 @@ Exact-head CI update: run `46922180223` for
 `e86992fac27fb311e38c99005259b77d61824d73` completed successfully. The
 full build job passed dependency installation, configure, compile, tests,
 install, and pkg-config/header/documentation metadata verification.
+
+
+## 2026-12-02 — Provisional Surface generation production/update triggers
+
+Read-only source audit against `X11Libre/xserver:master`
+`366434b94001037a44f598a2fe084e2be297d524`, followed by a provisional
+specification update in `X11Libre/iris-proto:dev`.
+
+Source findings:
+
+- `miext/damage/damage.c`: a Damage registration attached to a Window is
+  associated with its current backing Pixmap. The `damageSetWindowPixmap()`
+  wrapper removes registrations from the old backing Pixmap and inserts them
+  on the replacement Pixmap when `SetWindowPixmap` changes the Window's
+  backing storage. A Window registration therefore follows Composite backing
+  Pixmap replacement.
+- Damage's `reportAfter` mode accumulates pending damage and reports it from
+  `DamageRegionProcessPending()` after the wrapped drawing operation has been
+  submitted. It does not imply GPU completion. Damage callbacks should only
+  accumulate dirty regions/schedule work; source-read ordering still needs a
+  correct GPU queue/fence or a private source snapshot.
+- Damage listeners can be configured at RawRegion, DeltaRegion, BoundingBox,
+  NonEmpty, or None reporting levels. Internal-draw suppression is controlled
+  by `DamageDrawInternal()` and each Damage object's `isInternal` flag;
+  the appropriate policy for IRIS remains an implementation question.
+- `Xext/present/present.c:present_copy_region()` uses a scratch GC and
+  `CopyArea` to copy the update into the target drawable.
+  `Xext/present/present_execute.c:present_execute_copy()` calls that helper
+  when the copy path executes.
+- `Xext/present/present_scmd.c:present_check_flip()` rejects a flip when the
+  Window's current pixmap is neither the screen pixmap nor Present's own flip
+  pixmap. A manually Composite-redirected Window therefore does not take the
+  ordinary window-flip path; its Present update is copied into the Window
+  drawable. This supports observing the actual write through Damage rather
+  than treating Present request acceptance as a content change.
+
+Provisional policy now recorded in
+`X11Libre/iris-proto:dev/spec/irisproto.md`:
+
+- Initial subscription/viewable source produces a full-content generation.
+- Non-empty Window source Damage marks dirty; callbacks are coalesced before
+  starting a transform. The listener should use report-after-operation mode,
+  subject to implementation validation.
+- Present request acceptance/completion is not an independent generation
+  trigger. For redirected Windows, the actual Present CopyArea write is the
+  source change; Damage is the baseline notification.
+- Initial profile uses a full-window transform into a fresh private destination
+  for every published generation. Partial updates/copy-forward are deferred.
+- Damage arriving during a transform belongs to a later source revision; it
+  cannot modify the transform or destination already in flight.
+- Backing-Pixmap replacement, size/storage-dimension changes, viewability
+  resume, source Pixel Format/Image Description/alpha semantics changes, and
+  transform-configuration changes require a fresh full generation.
+- Move/stacking/clipping changes that do not alter source samples or storage
+  dimensions remain Composite geometry, not content-generation triggers.
+- Damage is not assumed to cover every driver-private or accelerated write.
+  Supported paths must report such writes through Damage or a narrow internal
+  dirty hook; otherwise Surface handoff is unsupported for that path.
+- Source synchronization, internal-draw policy, child-window behavior,
+  exact revision boundary, and complete DDX/glamor coverage remain open.
+
+Spec commit: `d8331c150bee6840c99d5dbf51e31aa800d6cc62`
+(`spec: define provisional Surface generation triggers`). The commit diff was
+reviewed and contains only the intended insertion in §3.2.6. No wire opcodes,
+request layouts, events, or Xserver implementation were added. Exact-head CI
+workflow lookup did not yet return a run for this commit; do not treat this
+revision as CI-verified until a matching run is observed.
+
+No changes were made to `X11Libre/xserver`, its HDR feature branch, or PR
+#4240.
