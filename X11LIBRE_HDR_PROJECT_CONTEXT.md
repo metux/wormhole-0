@@ -2045,3 +2045,53 @@ exclusive per-screen IRIS compositor claim plus same-client ownership of
 Composite manual redirection for each subscribed Window. It does not make
 that authority model owner-approved, and it does not authorize implementation.
 Automatic redirection and PanoramiX/Xinerama handling remain unresolved.
+
+
+## 2026-12-02 — Preferred IRIS compositor-context identity proposal
+
+The owner asked to continue the Surface architecture work. The separate
+compositor-facing Surface decision remains the only approved architectural
+choice; identity and ownership details below are a preferred proposal, not
+owner-approved wire ABI.
+
+Updated `X11Libre/iris-proto:dev/spec/irisproto.md`:
+
+- `027c406b63b840caa0f3dd8eb8e8f08273cd216d` proposes a client-owned,
+  per-screen Compositor Context resource as the public authority handle.
+  Surface remains server-managed Window-associated state, with no separate
+  Surface XID. One context may subscribe to multiple Windows; clients use one
+  context per X screen.
+- The context claim is exclusive per screen and atomic. Initial per-Window
+  authorization still requires the context owner to own that Window's
+  Composite manual-redirection registration.
+- A context-wide monotonic 64-bit generation number identifies immutable
+  content snapshots and is not reset when a Window is unsubscribed, destroyed,
+  or recreated. Window XID reuse therefore cannot alias an earlier generation.
+- Successful acquisition returns a distinct opaque lease token. Release uses
+  that token, not the context or Window XID, so already acquired work can be
+  released after public resource invalidation. Destroying a context revokes
+  unacquired work but retains acquired generation/storage references until
+  safe release; disconnect without release quarantines outstanding leases.
+- A follow-up commit `84643311c25accf93cd42086dbbdff6bc2e2ee0e` aligns the
+  provisional handoff text with lease-token release semantics.
+
+Current `iris-proto:dev` HEAD:
+`84643311c25accf93cd42086dbbdff6bc2e2ee0e`, 44 commits ahead / 0 behind
+master. Push CI run `46919880676` was queued at the last check; run
+`46919817448` for the preceding proposal commit was in progress. No green
+result is claimed for these new commits yet. Earlier exact-head CI run
+`46918927375` passed the preceding handoff-spec revision.
+
+The proposal still needs owner review, especially:
+- whether a context resource should combine creation and screen claim, or
+  whether claim/release should be separate operations;
+- whether per-screen exclusivity is correct under Xinerama/PanoramiX and
+  multi-seat configurations;
+- whether same-client Composite manual redirection is the right v1 authority
+  rule, and how automatic redirection should be handled;
+- exact handling of a context voluntarily relinquishing its claim while
+  leases remain outstanding;
+- generation/lease counter exhaustion and exact wire-visible identifiers.
+
+No Xserver source, feature branch, or PR #4240 was changed. No request/event
+opcodes or wire layouts were assigned.
