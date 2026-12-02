@@ -2641,3 +2641,25 @@ exclusion. The diff was reviewed and changes only `spec/irisproto.md`.
 No Xserver implementation, HDR feature branch, or PR #4240 was changed.
 The exact-head workflow lookup and combined status returned no CI runs or
 statuses for this commit; it is not CI-verified.
+
+
+### Follow-up: DRI3 can export the named backing storage
+
+Further inspection of Xext/dri3/dri3_request.c found that
+proc_dri3_buffer_from_pixmap():
+- looks up the client-owned Pixmap resource with DixWriteAccess;
+- calls dri3_fd_from_pixmap() for the underlying Pixmap;
+- sends the resulting storage FD to the client.
+
+A Composite-named Window Pixmap is exactly such a client-owned Pixmap
+resource. Where the DDX implements the export hook, a client can retain a
+handle to the same backing storage independently of the Pixmap XID. Actual
+GPU write usage depends on import format/modifiers/API/driver, but the
+server cannot treat the exported FD as read-only or revoke it by invalidating
+the XID.
+
+The spec was extended in X11Libre/iris-proto:dev commit
+e0b60b448c6d92fcc21b0f2db6defc6ff68ee656 to record this DRI3
+storage-export path. Its diff adds only the DRI3 paragraph to
+spec/irisproto.md. This commit is also not CI-verified; no matching
+workflow run or combined status was returned.
