@@ -2008,3 +2008,40 @@ Current protocol repository:
   install and pkg-config metadata verification.
 - No changes were made to `X11Libre/xserver`; PR #4240 remains untouched.
 - No wire opcodes/XML or Xserver implementation were created or authorized.
+
+
+## 2026-12-02 — Composite ownership and HDR branch refresh
+
+Read-only refresh against current GitHub state:
+
+- `X11Libre/xserver:master` is `366434b94001037a44f598a2fe084e2be297d524`.
+- `X11Libre/xserver:feature/hdr-color-management` is
+  `2232377dcbe742bf09bbbb12db145576d60c53b4`, 55 commits ahead and 2
+  behind master. No rebase or source change was made.
+- PR #4240 remains open and untouched. It is not being modified by this
+  session.
+
+Current-master source audit at `366434b` confirms:
+
+- `SingleCompositeNameWindowPixmap()` obtains the exact current
+  `GetWindowPixmap()`, increments that Pixmap's reference, registers the same
+  Pixmap resource, and invokes `NameWindowPixmap` only as a DDX hook. It does
+  not substitute a separate FP16 object. This confirms that IRIS Surface must
+  remain separate from the existing CompositeNameWindowPixmap contract.
+- `compRedirectWindow()` stores per-client registrations in
+  `CompWindowRec.clients`; only one manual redirect registration is allowed
+  per Window. Its resource XID is generated from the owning client's index.
+- `compUnredirectWindow()` matches the registration owner through
+  `dixClientIdForXID(ccw->id)`. The Composite-private structures expose enough
+  information for an internal owner-query helper, but no helper/API has been
+  added or approved.
+- `compFreeClientWindow()` removes the registration and may restore the
+  parent pixmap when the last registration disappears. Any IRIS subscription
+  must be revoked on manual-unredirect/resource destruction before relying on
+  the Window's redirected backing content.
+
+This source audit supports the provisional v1 authorization candidate:
+exclusive per-screen IRIS compositor claim plus same-client ownership of
+Composite manual redirection for each subscribed Window. It does not make
+that authority model owner-approved, and it does not authorize implementation.
+Automatic redirection and PanoramiX/Xinerama handling remain unresolved.
