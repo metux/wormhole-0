@@ -3330,3 +3330,10 @@ Spec documentation:
 - Latest spec commit: `c95e1f8bec50ccde4fae82dbd5725c966479154f`.
 - Exact-head push workflow lookup returned no runs; not CI-verified.
 - No Xserver implementation changes, no HDR feature-branch changes, and no changes to PR #4240.
+
+
+Follow-up to the callback lifecycle item above:
+- Inspected modesetting ScreenInit/CloseScreen and DRI2 hooks in Xserver master. ScreenInit installs the modesetting CloseScreen wrapper before calling `ms_dri2_screen_init()`. CloseScreen calls `ms_dri2_close_screen()` before remaining DRM/GLAMOR teardown; `ms_dri2_close_screen()` currently calls `DRI2CloseScreen()`.
+- Therefore a future DRI2 flush callback has a concrete lifecycle slot: register on successful `ms_dri2_screen_init()`, unregister at the start of `ms_dri2_close_screen()`. If registration fails after `DRI2ScreenInit()`, explicitly unwind DRI2 initialization.
+- No current modesetting/GLAMOR `FlushCallback` registration was found. Callback reentrancy and ordering with Record's callback remain to be designed; use a per-screen reentrancy guard and do not rely on callback ordering.
+- Updated spec follow-up commit: `X11Libre/iris-proto:dev` = `1bef0dbaf2a91d593032afe1e823ba8af6fecd1c`. Exact-head push workflow lookup still required; no run has been observed yet.
