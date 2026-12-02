@@ -3135,3 +3135,45 @@ This reinforces that Damage is not a completion fence. No Xserver source changes
 Spec branch refresh after the DRI2 PRIME ordering clarification:
 - Final content commit: `7bcab6201c2492463fe7746a11d16f017b5aea9d`; follow-up line-wrap-only commit: `681ea716ac4cf3bf7a73fd755076393f0606c9e8`.
 - Current `X11Libre/iris-proto:dev` HEAD: `681ea716ac4cf3bf7a73fd755076393f0606c9e8`, 87 ahead / 0 behind master (`f3dd6fc2909e1266cdf1baa4371e22c35008f718`). Exact-head workflow lookup and combined status return no runs/statuses; not CI-verified.
+
+## 2026-12-02 — DRI2 PRIME writer submission and native-fence boundary
+
+Continued the IRIS Surface writer-ordering audit against Xserver
+`master` HEAD `366434b94001037a44f598a2fe084e2be297d524`.
+
+Confirmed source sequence:
+
+- `hw/xfree86/drivers/video/modesetting/dri2.c`:
+  `ms_dri2_copy_region2()` queues the GC `CopyArea` work and explicitly
+  defers batch submission to the flush-callback chain.
+- `Xext/dri2/dri2.c`: generic `dri2_copy_region()` invokes the DDX
+  CopyRegion callback and immediately performs
+  `DamageRegionAppend/ProcessPending` for PRIME. Damage therefore precedes
+  the actual submission boundary.
+- `hw/xfree86/drivers/video/modesetting/driver.c`:
+  `msBlockHandler()` calls the previously installed BlockHandler first.
+  With GLAMOR active, this is `_glamor_block_handler()`.
+- `glamor/glamor.c`: `_glamor_block_handler()` calls
+  `glamor_flush()`, which submits queued work. This is the normal later
+  submission path, not a per-copy completion notification.
+- `glamor/glamor_egl.c`:
+  `glamor_egl_flush_fence_fd()` makes the screen's GL context current,
+  creates an EGL native fence, calls `glFlush()`, and duplicates its
+  sync_file FD. This can represent preceding work in that GL context.
+  The current Xserver tree has no generic corresponding IRIS native-fence
+  import/wait path for ordering a primary-screen snapshot against work on
+  the secondary screen.
+
+Updated `X11Libre/iris-proto:dev/spec/irisproto.md` with this exact
+submission/fence distinction in §3.2.9:
+- Commit `b45014650626323e97b56ac927514863f91f4a29`.
+- Branch remains 88 commits ahead / 0 behind `master` at
+  `f3dd6fc2909e1266cdf1baa4371e22c35008f718`.
+- No exact-head CI workflow run was returned; this commit is not CI-verified.
+
+Conclusion: the Damage callback must not trigger a cross-queue snapshot.
+A viable DRI2 PRIME Surface path needs a provider/DDX integration point after
+the secondary writer's GL flush and a proven dependency import/wait or other
+two-sided ordering on the primary snapshot queue. Otherwise that Window's
+Surface path remains unsupported. No Xserver source, feature branch, or PR
+#4240 was changed. PR #4240 remains open and separate.
