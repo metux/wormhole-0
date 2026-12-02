@@ -2246,3 +2246,30 @@ master. Its exact-head CI run `46922047139` was queued at the last check;
 run `46922040895` for the preceding commit was in progress. The preceding
 Composite-lifecycle spec HEAD `33e16dc3b95e3fc086ef7a8f4bcf2df9e0cfa481`
 passed all CI steps (run `46921839228`).
+
+
+## 2026-12-02 — Surface viewability and resize lifecycle
+
+Further audit of Xserver master `366434b94001037a44f598a2fe084e2be297d524`
+found that `compUnrealizeWindow()` calls `compCheckRedirect()`; when a
+Window becomes unrealized, Composite can restore its parent Pixmap and destroy
+the redirected backing Pixmap even though the manual-redirection registration
+still exists. This distinguishes loss of viewability from loss of authority.
+
+The spec now records a provisional behavior:
+- Unviewable/unrealized Window: suspend Surface publication and source
+  sampling, revoke unacquired generations, retain the subscription/authority
+  while the manual redirect registration remains, and preserve acquired
+  leases.
+- On becoming viewable again, wait until Composite has established the
+  redirected backing Pixmap, then publish a fresh full-content generation.
+- Resize/geometry change: publish a new immutable generation with new
+  dimensions; never mutate a previously published or leased buffer. Old
+  acquired generations remain valid at their original dimensions.
+
+Latest `iris-proto:dev` HEAD:
+`e86992fac27fb311e38c99005259b77d61824d73`, 54 commits ahead / 0 behind
+master. Exact-head CI run `46922180223` was queued at the last check.
+Preceding semantic-operation-flow HEAD
+`8c84636369e0e680f0326ea527c767401c0e1042` passed exact-head CI run
+`46922047139`. No Xserver implementation changes were made.
