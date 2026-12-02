@@ -3094,3 +3094,17 @@ Resulting support assessment remains deliberately conservative:
 - Vendor/private DDX and video-engine paths remain unsupported until both dirty reporting and two-sided synchronization are proven.
 
 No Xserver source, `feature/hdr-color-management`, or PR #4240 changes were made. A provider missing any required capability must not publish a new Surface generation; legacy Composite behavior and the independent non-Surface IRIS facilities remain unaffected.
+
+## 2026-12-02 — Candidate DIX private attachment for IRIS storage records
+
+Further read-only Xserver master audit at `366434b94001037a44f598a2fe084e2be297d524` led to iris-proto spec §3.2.9, commit `44784b49d807774b0fe8059bdc7ae5e0503b3da3`.
+The `dev` branch is 84 commits ahead / 0 behind iris-proto `master` (`f3dd6fc2909e1266cdf1baa4371e22c35008f718`). Exact-head Actions lookup and combined status returned no runs/statuses; the commit is not CI-verified.
+
+Source findings:
+- `PixmapRec` already contains `devPrivates`; `PRIVATE_PIXMAP` is an existing screen-specific private type. A pointer-sized private key can attach the IRIS storage record without changing PixmapRec or ScreenRec layout. Screen/provider state can use `PRIVATE_SCREEN`.
+- `dix/main.c` calls `InitExtensions()` before `PixmapScreenInit()` and root-window creation. `PixmapScreenInit()` computes `totalPixmapSize` from screen-specific Pixmap private size. `PRIVATE_PIXMAP` has no late-object fixup path, so the key must be registered during startup extension initialization and before any Pixmap objects exist; verify DDX startup does not allocate Pixmaps earlier.
+- `dixFiniPrivates()` does not run per-key destructors. The private pointer needs explicit cleanup.
+- DIX has `dixScreenHookPixmapDestroy()`, called only when the Pixmap is really destroyed (refcount reaches one), before `ScreenRec->DestroyPixmap()`. This is a candidate extension cleanup hook and avoids wrapping the DDX destroy proc. Accepted source reads should retain Pixmap references so this hook cannot run while they still need the Pixmap; backend-only references need their own retained storage lifetime.
+- `PixmapShareToSecondary()` / `SetSharedPixmapBacking()` can make distinct Pixmap objects refer to shared physical storage; `PixmapRec::primary_pixmap` records one such relationship. The provider must propagate one storage identity/exposure record across these aliases or exclude them from Surface eligibility.
+
+No Xserver source or HDR feature-branch changes were made. The private-key/hook design remains a candidate; startup registration ordering, per-screen hook lifecycle, and DDX/shared-backing behavior still need verification before implementation.
