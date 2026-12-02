@@ -3521,3 +3521,34 @@ Spec follow-up:
   finding and the required transactional unwind.
 - No Xserver implementation files or `feature/hdr-color-management` commits
   were changed; PR #4240 remains untouched.
+
+
+## 2026-12-02 — Confirmed ordinary-PRIME shared-backing FD leak
+
+Follow-up source audit at Xserver master
+`366434b94001037a44f598a2fe084e2be297d524` also resolved the outstanding
+modesetting FD-ownership question:
+
+- `msSharePixmapBacking()` obtains an exported FD from
+  `glamor.shareable_fd_from_pixmap()`.
+- Ordinary PRIME calls `drmmode_SetSlaveBO()`. That function closes the FD
+  only after `gbm_back_bo_from_fd()` succeeds. If the GBM import fails,
+  including its early `calloc()` failure, it returns FALSE without closing
+  the FD. The caller still owns it on that failure path.
+- Reverse PRIME calls `glamor.back_pixmap_from_fd()` and closes every
+  non-`-1` FD after the call regardless of its success result.
+
+Thus the generic `SetSharedPixmapBacking()` failure contract is not
+uniform: ordinary PRIME leaves the FD with its caller on failure, while
+reverse PRIME consumes it on failure as well as success. A generic
+unconditional close on failure would double-close reverse PRIME; assuming
+every DDX consumes the FD would leak ordinary PRIME. Normalize ownership in
+the modesetting wrapper or explicitly represent whether the FD was consumed,
+and test GBM allocation/import failures in both modes.
+
+Spec follow-up:
+- `X11Libre/iris-proto:dev` commit
+  `6aec9ff1533e967bab344a9bb3f53c8011f209de` records this audit and the
+  required explicit FD-ownership contract.
+- Still no Xserver implementation changes; the feature branch and PR #4240
+  remain untouched.
