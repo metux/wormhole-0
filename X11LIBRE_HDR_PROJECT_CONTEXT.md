@@ -2764,3 +2764,27 @@ Latest iris-proto:dev HEAD remains
 Exact-head workflow lookup and combined status returned no CI runs/statuses;
 not CI-verified. Only spec/irisproto.md changed in this session; Xserver source,
 feature/hdr-color-management, and PR #4240 remain untouched.
+
+
+## 2026-12-02 — Sticky write-access tracking refinement
+
+The candidate source-protection text in iris-proto §3.2.6 was refined in
+commit 0f230055868051d2380dc8e807dc594128c0a65f:
+- A pre-existing Composite-named alias that has only been used for reads need
+  not itself block subscription.
+- Track a sticky per-Pixmap indication when any client receives
+  write-capable access to that backing storage. The indication survives XID
+  destruction because exported FDs/driver handles may outlive the alias.
+- Subscription fails if write-capable access was already granted; otherwise
+  mark the source Pixmap read-only and deny client resource accesses containing
+  DixWriteAccess. This blocks future DRI3 BufferFromPixmap, DRI2 GetBuffers,
+  and core writes through the alias while retaining read-only access.
+- Track aliases from both Single and PanoramiX Composite naming paths. Protect
+  replacement pixmaps before publishing them and keep old sources protected
+  until in-flight reads finish.
+
+This remains a candidate, not an approved implementation decision. The exact
+latest iris-proto:dev HEAD is 0f230055868051d2380dc8e807dc594128c0a65f,
+68 commits ahead / 0 behind master. Exact-head workflow lookup and combined
+status returned no CI runs/statuses; not CI-verified. Only spec/irisproto.md
+changed; Xserver source and PR #4240 remain untouched.
