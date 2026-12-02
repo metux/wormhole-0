@@ -3249,3 +3249,56 @@ No Xserver source, HDR implementation branch, or PR #4240 was changed.
 PR #4240 remains separate and open. The DRI2 PRIME Surface path is still
 unsupported pending proof of both ordering directions and actual DRI2 buffer
 reuse semantics.
+
+## 2026-12-02 — DRI2 PRIME two-way queue protocol candidate
+
+Follow-up audit of the actual DRI2 buffer lifecycle at Xserver master
+`366434b94001037a44f598a2fe084e2be297d524` refined the reverse-dependency
+analysis:
+
+- `ms_dri2_create_buffer2()` does not use a primary-screen drawable Pixmap
+  as a secondary-screen FrontLeft buffer; if its Screen differs, it allocates
+  a secondary-local Pixmap.
+- For a server-side copy whose destination attachment is FrontLeft,
+  `ms_dri2_copy_region2()` calls `DRI2UpdatePrime()`. That creates/reuses
+  a secondary Pixmap alias of the primary Pixmap through
+  `PixmapShareToSecondary()`, and the CopyArea destination is that alias.
+- The PRIME `DRI2SwapBuffers()` path is the BackLeft -> FrontLeft blit path
+  because `pPriv->prime_id` disables the scheduled-swap path.
+- Therefore the normal client next-frame BackLeft rendering is on a
+  separate Pixmap; the shared primary FrontLeft backing is modified by the
+  server-mediated copy. This makes a non-blocking reverse dependency
+  plausible, but only for the audited DRI2 PRIME path.
+
+Candidate protocol per storage identity:
+1. Before queuing the next server-side CopyArea into shared FrontLeft, import
+   and enqueue a GPU wait in the secondary GL context for the previous
+   primary snapshot-read completion fence.
+2. Queue CopyArea and mark the shared storage as pending writer work.
+3. At a newly registered DDX `FlushCallback` (pre-client-output hook),
+   flush the secondary context and export one writer fence for the pending
+   batch; associate it with every affected storage record and queue primary
+   snapshot work after that fence.
+4. After the primary snapshot has copied the source into private storage,
+   export a completion fence and retain it as the release dependency for the
+   next server-side FrontLeft copy.
+
+This permits client rendering into BackLeft while the primary snapshot reads
+FrontLeft, then orders the next FrontLeft copy after snapshot completion.
+The reverse wait must be inserted in `ms_dri2_copy_region2()` before
+`CopyArea`, not at the pre-reply callback after the write was queued.
+A per-screen batch can amortize writer fence export. It does not cover
+direct/other writers to the shared primary backing or paths bypassing this
+DDX context; those must be audited and either use the same release dependency
+or be excluded. Buffer reallocation, alias replacement, FrontLeft versus
+FakeFrontLeft, and every writer to the shared storage remain audit items.
+
+Spec updated in `X11Libre/iris-proto:dev/spec/irisproto.md`:
+- Latest commit: `bd42f539e4aab034863bee941580c7cdc7f1b155`.
+- Branch HEAD verified as that commit; 91 commits ahead / 0 behind Xserver
+  master `f3dd6fc2909e1266cdf1baa4371e22c35008f718`.
+- Exact-head workflow lookup returned no runs; not CI-verified.
+
+No Xserver source, HDR implementation branch, or PR #4240 was changed.
+The DRI2 PRIME Surface path remains a candidate only until the two-way fence
+helpers and all writer paths are audited/implemented and tested.
