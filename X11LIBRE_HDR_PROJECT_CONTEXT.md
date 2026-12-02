@@ -3302,3 +3302,31 @@ Spec updated in `X11Libre/iris-proto:dev/spec/irisproto.md`:
 No Xserver source, HDR implementation branch, or PR #4240 was changed.
 The DRI2 PRIME Surface path remains a candidate only until the two-way fence
 helpers and all writer paths are audited/implemented and tested.
+
+
+## 2026-12-02 — DRI2 PRIME writer-path and lifetime audit
+
+Refreshed current repository heads:
+- `X11Libre/xserver:master` = `366434b94001037a44f598a2fe084e2be297d524`.
+- `X11Libre/iris-proto:dev` was `bd42f539e4aab034863bee941580c7cdc7f1b155` at audit start; audit documentation is now at `c95e1f8bec50ccde4fae82dbd5725c966479154f`.
+- No Xserver source changes were made.
+
+Writer-path coverage established for the in-tree modesetting DRI2 PRIME case:
+- The only in-tree caller of `DRI2UpdatePrime()` is modesetting `ms_dri2_copy_region2()`, reached through generic DRI2 callback dispatch. The only other `PixmapShareToSecondary()` caller is RandR's separate shared-scanout path.
+- `ms_dri2_copy_region2()` redirects only a cross-Screen destination attachment `DRI2BufferFrontLeft` through `DRI2UpdatePrime()`. `FakeFrontLeft` remains secondary-local; copies *to* FrontLeft from FakeFrontLeft are covered because the destination is FrontLeft.
+- In-tree FrontLeft copy producers converge on `DRI2CopyRegion()`: client CopyRegion, FakeFrontLeft initialization, FakeFrontLeft-to-FrontLeft swap-completion copy, and PRIME BackLeft-to-FrontLeft blit. PRIME swap uses the blit path because `pPriv->prime_id` disables scheduled swap.
+- RandR shared-scanout uses a different primary/secondary Pixmap pair and the `PixmapStartDirtyTracking()` / `PixmapSyncDirtyHelper()` path. It is not the DRI2 redirect backing and must not be conflated with it.
+- This is bounded to in-tree modesetting DRI2. Vendor/private DDX and out-of-tree writers are not proven safe.
+
+Lifecycle findings / remaining checks:
+- DRI2 caches the alias by `primary_pixmap` pointer and unshares/destroys/recreates it when the pointer changes.
+- When a redirect Pixmap's dimensions/depth no longer match, `DRI2UpdatePrime()` allocates a replacement and updates `pPriv->redirectpixmap` after `ReplaceScanoutPixmap()` succeeds; the inspected path does not visibly detach/destroy the old redirect Pixmap before overwriting that pointer. This needs a separate lifecycle review.
+- DRI2 drawable teardown directly destroys the cached primary and secondary Pixmaps. Exact DDX cleanup behavior and in-flight GPU lifetime must be verified before releasing storage-scoped fence state.
+- Pixmap pointer identity is valid only if the physical BO cannot be replaced in place; otherwise use a backing-generation/storage identity. Old records must remain referenced until both writer and snapshot dependencies complete.
+- `FlushCallback` is a global callback list called by `FlushClient()` only when buffered client output is present. The Record extension demonstrates AddCallback/DeleteCallback registration. Modesetting ScreenInit/CloseScreen registration and unwind ordering are still unaudited; callbacks must filter unrelated client flushes, unregister before per-screen state is freed, and not assume callback ordering.
+
+Spec documentation:
+- Updated `X11Libre/iris-proto:dev/spec/irisproto.md` with subsections 3.2.9.1–3.2.9.3 covering writer-path scope, replacement/teardown, and FlushCallback lifecycle.
+- Latest spec commit: `c95e1f8bec50ccde4fae82dbd5725c966479154f`.
+- Exact-head push workflow lookup returned no runs; not CI-verified.
+- No Xserver implementation changes, no HDR feature-branch changes, and no changes to PR #4240.
