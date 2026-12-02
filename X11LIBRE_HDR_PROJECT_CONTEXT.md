@@ -3121,3 +3121,13 @@ Added this explicit case to iris-proto spec §§3.2.8–3.2.9 in commit `430ecc0
 Interpretation: this is a server-mediated writer, not a client-visible direct export, so it must not set the sticky `EXPOSED` state. It is nevertheless a distinct writer queue and a shared-storage alias: the storage record must cover both Pixmap objects, and the affected Window's Surface path must remain unsupported until the backend proves two-sided ordering across primary/secondary queues. Damage alone is not that proof.
 
 No Xserver source or HDR feature-branch changes were made.
+
+## 2026-12-02 — DRI2 PRIME Damage can precede GPU submission
+
+Refined the DRI2 PRIME finding after reading the exact modesetting copy path. In `ms_dri2_copy_region2()`, the comment states that batch buffers are submitted later from the flush-callback chain, before the DRI2CopyRegion reply or swap event. The generic DRI2 `dri2_copy_region()` calls `DamageRegionAppend/ProcessPending` after the driver copy callback returns, so this Damage notification can occur before actual queue submission.
+
+Updated iris-proto spec in commit `7bcab6201c2492463fe7746a11d16f017b5aea9d`:
+- Source-write coverage now accepts a defined ordering point; if dirty notification precedes submission, the provider must defer snapshot scheduling until submission is guaranteed and establish the queue dependency.
+- DRI2 PRIME Damage is only a dirty indication. It must not immediately launch a cross-queue snapshot; the provider must wait for the writer submission boundary and establish a two-sided primary/secondary dependency, or mark that Window's Surface path unsupported.
+
+This reinforces that Damage is not a completion fence. No Xserver source changes were made.
