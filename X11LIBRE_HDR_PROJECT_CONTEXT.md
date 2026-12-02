@@ -3472,3 +3472,16 @@ Spec now defines:
   replacement, both PRIME modes, and allocation/import/export failures.
 
 No Xserver implementation files were changed. PR #4240 remains separate.
+
+
+## 2026-12-02 — Live implementation-branch snapshot after storage-lifecycle spec
+
+- Xserver `master`: `366434b94001037a44f598a2fe084e2be297d524`.
+- Xserver `feature/hdr-color-management`: `2232377dcbe742bf09bbbb12db145576d60c53b4`.
+- GitHub compare reports this feature branch as 55 commits ahead and 2 behind current master, with merge base `ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`. It has no open PR targeting this branch.
+- The branch's exact-head Actions check suite exists, but several jobs are skipped; this is not evidence that the branch has a full green PR validation.
+- The current ChatGPT execution environment has no network access from its local container and no mounted Xserver worktree, so it cannot safely make/build/test Xserver implementation changes here. No attempt was made to write to the live feature branch through the GitHub Contents API.
+- Before implementation, acquire/verify the actual feature-branch worktree and reconcile its two-commit master lag without disturbing its 55-commit work. Then implement the storage record/retire path and DDX-local fence helpers with local build and focused tests.
+- Storage lifecycle spec commit: `X11Libre/iris-proto:dev`
+  `701ba53c3934ae21c5abb44df79659e19dd26306`; verified at branch HEAD.
+- Wormhole context is authoritative for this handoff; no Xserver code or PR #4240 was changed.
