@@ -3485,3 +3485,39 @@ No Xserver implementation files were changed. PR #4240 remains separate.
 - Storage lifecycle spec commit: `X11Libre/iris-proto:dev`
   `701ba53c3934ae21c5abb44df79659e19dd26306`; verified at branch HEAD.
 - Wormhole context is authoritative for this handoff; no Xserver code or PR #4240 was changed.
+
+
+## 2026-12-02 — Confirmed DRI2 shared-Pixmap construction unwind defect
+
+A focused follow-up audit of Xserver master
+`366434b94001037a44f598a2fe084e2be297d524` confirmed and refined the
+previous generic `PixmapShareToSecondary()` failure-path concern:
+
+- `dix/pixmap.c:PixmapShareToSecondary()` does not check whether
+  `secondary->CreatePixmap()` returned NULL before calling
+  `ModifyPixmapHeader()`.
+- It ignores the return value of `ModifyPixmapHeader()`, then continues with
+  the returned Pixmap.
+- It increments `primary->refcnt` and stores
+  `spix->primary_pixmap` before calling `SetSharedPixmapBacking()`.
+  If backing setup fails, it destroys only `spix`.
+- `dixDestroyPixmap()` dispatches to the secondary Screen's
+  `DestroyPixmap`. The GLAMOR path (`glamor_destroy_pixmap()`) destroys the
+  FBO when the Pixmap's own refcount reaches one and calls
+  `fbDestroyPixmap()`; it does not release `spix->primary_pixmap`.
+  Thus the primary sharing reference acquired by the helper is leaked on
+  failed `SetSharedPixmapBacking()`.
+
+Required correction: make alias construction transactional; check Pixmap
+allocation and header initialization; and define exact unwind for partially
+installed backing, secondary Pixmap, primary sharing ref, and backing handle.
+The generic secondary Pixmap destroy must not be assumed to unref the primary.
+Ordinary and reverse PRIME handle ownership in modesetting
+`msSetSharedPixmapBacking()` still needs separate success/failure audit.
+
+Spec follow-up:
+- `X11Libre/iris-proto:dev` commit
+  `647a160b70e8ecb962392e04676a5b6f6df2f62a` records this source-level
+  finding and the required transactional unwind.
+- No Xserver implementation files or `feature/hdr-color-management` commits
+  were changed; PR #4240 remains untouched.
