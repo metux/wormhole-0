@@ -4836,3 +4836,35 @@ completed. Intermediate push runs were cancelled by subsequent pushes. No
 local build/test was available. Branch remains 98 commits ahead / 3 behind
 master `90e2b8cc462ec03adb3c0b992fe8958b8b89370c`; no rebase or force-push.
 PR #4240 remains untouched.
+
+
+## 2026-12-03 — IRIS post-submit Damage revision tracking
+
+Commit `a5b9945978fc27a2b868ddbdd276c560a998ecba` adds the first source
+dirty-revision tracker to the internal Surface lifecycle:
+
+- Each Surface registers a non-internal Window Damage listener using
+  `DamageReportNonEmpty` and `DamageSetReportAfterOp(TRUE)`.
+- The callback empties/re-arms the Damage accumulator before updating Surface
+  state, increments a monotonic 64-bit dirty serial, and sets a coalesced
+  dirty flag. The serial is an ordering token, not a pixel-change count.
+- Initial subscription and every successful backing/epoch rebind mark the
+  Surface dirty so a future snapshot scheduler cannot miss initial content
+  or a new backing.
+- The listener remains registered while the Surface is suspended, so updates
+  during suspension are recorded. It is destroyed on Surface revoke/unsubscribe
+  and Window destruction.
+- The Damage listener is non-internal, excluding software cursor operations
+  bracketed by `DamageDrawInternal()`. Window Damage can include child or
+  conservative repaint damage; these are accepted as false-positive dirty
+  indications, not proof of changed source samples.
+
+This is tracking only: no snapshot allocation/copy, transform queue, generation
+publication, or consumer lease is wired. The capability gate remains closed
+for every current backend, so this cannot activate an incomplete Surface path.
+The complete writer/Damage coverage audit is still required.
+
+Current Xserver HEAD: `a5b9945978fc27a2b868ddbdd276c560a998ecba`.
+Exact-head Actions run `47171082854` is queued; all build/test/ABI/platform
+jobs have not yet produced results. No local build/test was available.
+No rebase or force-push; PR #4240 remains untouched.
