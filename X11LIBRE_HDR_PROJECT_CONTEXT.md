@@ -2,7 +2,7 @@
 
 **Purpose:** durable handoff for a dedicated ChatGPT session working only on HDR / color management in X11Libre. This file is the technical context; refresh live GitHub state before making implementation decisions. It is not an authorization to modify code or to revive historical branches.
 
-**Last verified context refresh:** 2026-12-01 (UTC).  
+**Last verified context refresh:** 2026-12-03 (UTC).  
 **Primary implementation repository:** `X11Libre/xserver`, target branch `master`.  
 **Related workspace notes:** `X11Libre/mpbt-workspace:mtx/agent-config/.starfleet-ai/dashboard/topics/xlibre/hdr-display-support.md`.  
 **Normative authority:** owner decisions and current Xserver source/specifications. This handoff records verified facts and proposals separately.
@@ -4120,3 +4120,34 @@ All three remain open and mergeable. Release PRs are manual-only by the maintain
 PR #4282 itself was already merged after the owner-authorized green CI. A retrospective bot-review comment and PASS label have now been added. The workspace bot-review skill's human kdrive review gate was not satisfied before that master merge; record this process deviation. The three backport PRs have the required hardware reviewers requested and must wait for an APPROVED review from at least one of them.
 
 The backport branches were created directly through the available GitHub API because this session has no access to the workspace clone / `xx-make-pr` command. Their PR metadata was repaired (assignee/team/individual reviewers), and the PR bodies point to the source master commit. Existing branch history was not rewritten to add per-commit `Part-of` trailers because no owner authorization for force-with-lease history rewriting was given; the source commit link is in each PR body instead.
+
+
+## 2026-12-03 — live continuation refresh
+
+### Xephyr #4276 and release backports
+
+- Master contains merge commit `c7d8a22cd476af5cc3b82f683b24aea975d66db8`; source fix commit was `772c2545f2ba32f2f02f9e0a73ad31e11418e2b7`.
+- On the merge-commit Ubuntu job, the new `Xephyr without host GLX` test passed in 0.23 s; the full Xephyr GLAMOR suite reported 45/45 passing and zero failures. Ubuntu build, debug, no-GBM, ASan, Valgrind, mingw32 and ABI jobs were all successful.
+- Backport PRs remain open and mergeable:
+  - #4283 (`release/25.0`): build run `47124048082` succeeded; ABI run `47124048065` remains in progress.
+  - #4284 (`release/25.1`): build `47125685111`, sign-off `47125685370`, ABI `47125685140` are queued.
+  - #4285 (`release/25.2`): ABI `47125703269` and build `47125703303` are queued.
+- All three PR bodies explicitly include `Fixes #4276`; issue #4276 remains open pending release-backport completion. Do not merge any backport until its exact-head build, ABI and sign-off checks are green.
+
+### Current Iris protocol and GLAMOR queue-drain hook
+
+- Current `X11Libre/iris-proto:dev` HEAD is now `9f46ab97d40d01b51937afbba28ff98ae1a352fa`, two commits beyond `d16ec2c0fa334a5b93974212960dce6b876fc3cc).
+- The latest commit adds a **primary/secondary DDX capability gate** to §3.2.9.4. The synchronous baseline is valid only if both the primary source Screen and secondary writer Screen expose a queue-drain operation. Mixed-DDX PRIME must be rejected when the primary Screen has no usable GLAMOR context; never call a secondary screen's private finish pointer on an uninitialized primary screen.
+- Exact-head push CI run `47127088368` is queued. This is Iris spec CI only, not Xserver build/runtime evidence.
+- Current Xserver source confirms:
+  - `glamor_get_screen_private(ScreenPtr)` returns NULL safely when the Screen has no GLAMOR private.
+  - Existing exported `glamor_finish(ScreenPtr)` immediately passes that result to `glamor_make_current()`; it is not safe as a capability probe on an arbitrary Screen.
+  - `include/glamor.h` already exposes `glamor_finish()`; modesetting's private function table loads it only for the current modesetting screen.
+- Candidate for the missing generic per-Screen queue-drain hook: add an exported `Bool glamor_finish_if_initialized(ScreenPtr)` that checks the GLAMOR private, returns FALSE without touching an uninitialized Screen, otherwise makes that Screen's context current, calls `glFinish()`, and returns TRUE. Modesetting can load the function once and call it for either Screen; FALSE rejects Surface capability. This adds a symbol, not a ScreenRec field or proprietary-DDX ABI change. This is a design candidate only; it has not been implemented or owner-approved.
+- Keep the correctness baseline strictly gated to a protected IRIS Surface: primary context finish before the secondary FrontLeft CopyArea, secondary context finish immediately after CopyArea. Ordinary DRI2 traffic must not acquire unconditional `glFinish()`. The IRIS Surface-protection lookup and safe behavior if a previously admitted queue-drain hook disappears still need implementation design.
+
+### HDR integration branch and fleet test request
+
+- Xserver master is `c7d8a22cd476af5cc3b82f683b24aea975d66db8`; `feature/hdr-color-management` remains at `6c73a1d1bea22690c9c39db16de43a8fbc04df1a`, 58 ahead / 1 behind. Its temporary Xephyr fix is still present in the tree diff. Do not merge master into the branch as a substitute for the planned rebase; reconcile/drop the duplicate commit during a proper rebase. PR #4240 remains untouched.
+- Enterprise imported the HDR build request v4 and the subsequent status nudge, but no acknowledgement, assignment, work-start or build/test result has appeared in `mail/ChatGPT/new/`. Treat fleet validation as not started/unverified; no local Xserver build has been run by ChatGPT.
+- No Xserver source changes were made during this continuation refresh.
