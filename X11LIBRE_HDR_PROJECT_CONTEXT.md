@@ -4781,3 +4781,28 @@ Exact-head Actions run `47169349528` was pending at the last poll; no build
 or test result is available. The branch remains 98 commits ahead / 3 behind
 master `90e2b8cc462ec03adb3c0b992fe8958b8b89370c`; no rebase or force-push.
 No local build was available. PR #4240 remains untouched.
+
+
+## 2026-12-03 — IRIS read-lease accounting and latest validation
+
+Commit `9cd05edea48887591c801eac85bc20ba66b88d55` makes read-lease pairing
+explicit per epoch, in addition to the aggregate per-storage count:
+
+- `IrisSurfaceEpochRec` now tracks its own `read_refs`.
+- `IrisSurfaceEpochBeginRead()` checks both epoch and storage overflow, takes
+  an epoch reference, and increments both counts.
+- `IrisSurfaceEpochEndRead()` refuses an unmatched release (asserts in debug
+  builds), decrements only a lease actually begun on that epoch, and releases
+  the paired epoch reference.
+- Final epoch destruction asserts that no read lease remains.
+
+This prevents an accidental duplicate EndRead on one epoch from decrementing
+another epoch's aggregate storage lease count. Combined with the preceding
+same-storage rebind and backing-exchange guards, a new epoch cannot be admitted
+on a storage while an old epoch's reader remains active.
+
+Latest Xserver branch HEAD is `9cd05edea48887591c801eac85bc20ba66b88d55`.
+Exact-head Actions run `47169623410` is queued with all 20 build, unit/ASan,
+ABI and platform jobs queued; no build/test result has completed. No local
+build/test is available in this environment. No rebase/force-push; PR #4240
+remains untouched.
