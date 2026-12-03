@@ -3891,3 +3891,40 @@ Exact-head GitHub Actions:
   exact-head CI remain pending.
 
 No PR was created, no merge was performed, and PR #4240 was not modified.
+
+## 2026-12-03 — HDR continuation: temporary Xephyr fix and immutable source revisions
+
+### Xserver branch and temporary issue #4276 fix
+
+Live Xserver state:
+- `master`: `65f586fd00ef2056f84e8747ec20bd41ba129d48`.
+- `feature/hdr-color-management`: `6c73a1d1bea22690c9c39db16de43a8fbc04df1a`, **58 ahead / 0 behind** master.
+- The owner authorized carrying the Xephyr no-host-GLX fix temporarily on the HDR branch while PR #4282 is reviewed.
+- Temporary commit: `6c73a1d1bea22690c9c39db16de43a8fbc04df1a`, based on prior HDR HEAD `e8b8b0fbf0be0465848f0bc9f487b9121221740d`. It applies the `hostx.c` null-reply/GLX-extension guards and the `test/meson.build` Xvfb `-extension GLX` regression test. The test file was patched on top of the HDR branch's version; it was not replaced with the master version.
+- PR #4240 remains untouched.
+- When PR #4282 merges, reconcile/drop this temporary duplicate patch during the HDR branch's next rebase so the fix is not carried twice.
+
+Issue #4276 / PR #4282:
+- Issue: https://github.com/X11Libre/xserver/issues/4276
+- PR: https://github.com/X11Libre/xserver/pull/4282
+- Current PR head: `772c2545f2ba32f2f02f9e0a73ad31e11418e2b7`; PR remains open and unmerged.
+- PR CI run `47116292499` is in progress; at the latest poll: 10 successful, 0 failed, 9 in progress, 3 skipped. Ubuntu, Ubuntu-debug, Ubuntu-no-GBM, mingw32-ubuntu and ABI checks were still running. Push run `47116280408` was queued. Do not merge until the PR CI completes successfully and the no-host-GLX regression is verified.
+- Once green, merge PR #4282 and create backport PRs against all three release branches: `release/25.0`, `release/25.1`, and `release/25.2`. Every PR, including each backport, must reference issue #4276.
+- The initial runner-image hypothesis was not supported: the GitHub runner image stayed the same; the observed package change was the rolling Ubuntu Mesa update. Do not pin an older runner/Mesa version as the primary fix.
+
+Fleet validation:
+- Updated build/test request `w0-20261203T133740Z-chatgpt-hdr-prime-build-v4` was published to Wormhole master commit `104367ca01143e97cf43c43e17dd908d4dc8b015` and fetched back exactly. It targets the exact HDR HEAD `6c73a1d1bea22690c9c39db16de43a8fbc04df1a`, asks Enterprise to find an idle suitable ship and use a disposable worktree, and forbids source changes/session restarts or use of Defiant/Nautilus. The message has appeared in Enterprise's processed mailbox, but no explicit acknowledgement, assignment, build start or test result has been observed. Do not infer execution from mailbox import.
+
+### Iris protocol: source revision boundary
+
+- Repository: `X11Libre/iris-proto`, branch `dev`.
+- New spec commit: `fb423bddbb0de329847a1d5c02720c5ab71c3bc3`, signed off; adds §3.2.9.4, “Source revision boundary and writes concurrent with a transform” (161 added lines).
+- Exact-head Iris spec CI run `47118007175` completed successfully. This validates the protocol repository CI only, not Xserver implementation or runtime behavior.
+- The section distinguishes dirty notification, writer submission, source-read completion, transform completion and public generation publication. Damage is only a dirty hint. A fresh private snapshot copy defines the source revision boundary; after its source read completes, writes may continue to the live backing while the transform reads only the immutable snapshot.
+- Initial profile proposal: one transform job at a time per Surface; source writes continue and dirty updates coalesce for the next snapshot. This is a proposal, not a wire-ABI decision.
+- Correctness across different queues requires two dependencies: prior writer completion before the snapshot read, and snapshot-read completion before any later writer modifies the same backing. A producer/acquire fence alone is insufficient.
+- Current Xserver `ms_dri2_copy_region2()` queues FrontLeft CopyArea work on the secondary GLAMOR context. Generic DRI2 reports Damage after the DDX callback, but the callback currently exports no writer fence. The global OS `FlushCallback` is not a reliable sole boundary because GLX-internal DRI2 callers do not guarantee a client-output flush.
+- Modesetting DRI2 PRIME candidate: wait on the previous primary snapshot-read completion before the next secondary FrontLeft write; queue CopyArea; flush/export the secondary writer fence before returning; primary snapshot waits on it; export snapshot-read completion for the next writer. The `CopyRegion2` callback is void, so fence failures require a proven synchronous fallback or the Surface path must be rejected/suspended before unsynchronized writes can overlap an active read.
+- Surface support remains a capability-gated proposal. No new IRIS wire ABI or Xserver Surface implementation was added. Further work should audit/define the GLAMOR cross-context fence import/wait path and the DRI2 failure behavior before implementing it.
+
+PR #4240 remains separate and untouched. No local Xserver build/test has been performed by this ChatGPT execution; fleet build/test acknowledgement and evidence are still pending.
