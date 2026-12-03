@@ -4168,3 +4168,23 @@ New §3.2.9.6 records the Present path:
 - Ordinary Present CopyArea cannot preserve FP16/Image Description semantics. It must remain unsupported for an IRIS FP16 Surface until an IRIS-aware Present copy operation is defined. If that operation uses the same Screen context as snapshot reads, queue ordering is sufficient; only a cross-context implementation needs explicit fence dependencies.
 
 This completes the current audit of the main modesetting DRI2 PRIME writer and Present copy/flip paths. DRI3, EXA, video and vendor-private writers remain unproven and must remain excluded until similarly audited. No Xserver implementation or wire ABI has changed.
+
+
+## 2026-12-03 — DRI2 buffer Image Description association
+
+Latest `X11Libre/iris-proto:dev` HEAD:
+`51ae5650ff7a003650cb421960bb33dfbcd0a763`.
+
+Additional §3.2.9.7 detail from the source audit:
+
+- modesetting `ms_dri2_create_buffer2()` receives the original Window drawable, DRI2 attachment and format, and allocates DRI2 back-buffer Pixmaps on the secondary Screen.
+- This is the point where an active IRIS Surface's Image Description must be inherited into the DRI2 back-buffer Pixmap, together with a Pixel Format compatibility check, before the DRI2 buffer is exported.
+- Equal depth/bpp is not sufficient. If the DDX cannot allocate a correctly typed backing, it must fail buffer creation rather than allow an untyped back buffer to be copied into the Surface.
+- The Image Description remains server-managed Pixmap/Surface metadata; no field is added to the public DRI2 wire buffer structure.
+- The void-returning CopyRegion2 callback then operates only on source/destination Pixmaps already guaranteed to have identical Pixel Format and Image Description, with the effective operation restricted to GXcopy/full plane mask.
+
+Exact-head Iris spec CI runs:
+- `47128907370` for `f27134738eab7bd8746140db9b59f58e7bdce24c`
+- `47128965130` for `bba403dd51a11f32927b2ec8c92cc15f6b722fdf`
+
+Both are queued. No Xserver implementation or wire ABI changed.
