@@ -3674,8 +3674,8 @@ Regression coverage required:
 Spec update:
 - `X11Libre/iris-proto:dev` commit
   `90f4db0ee8cd2f47310ccad7b8c28812f3dd7434` records this audit.
-- Exact-head CI run `47086132934` was in progress at the time of this
-  handoff; do not claim a result until it completes.
+- Exact-head CI run `47086132934` completed with conclusion `success`.
+  This validates iris-proto CI only, not Xserver implementation or runtime.
 
 Live implementation state:
 - Xserver `master`: `65f586fd00ef2056f84e8747ec20bd41ba129d48`.
