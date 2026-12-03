@@ -3604,3 +3604,27 @@ No Xserver implementation files or feature-branch commits were changed.
 No local Xserver worktree exists in this execution environment; rebase and
 implementation remain blocked pending the actual owned worktree. PR #4240
 was not modified.
+
+
+## 2026-12-03 — Audit CI and implementation-branch refresh
+
+- Xserver `master` is `65f586fd00ef2056f84e8747ec20bd41ba129d48`.
+- `feature/hdr-color-management` remains
+  `2232377dcbe742bf09bbbb12db145576d60c53b4`: 55 ahead / 4 behind,
+  merge-base `ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`.
+- The four commits on master beyond that merge-base touch only
+  `.github` CI scripts/workflow, `Xext/render/miindex.c`,
+  `hw/vfb/InitOutput.c`, and `hw/xfree86/common/xf86Xinput_priv.h`.
+  No DRI2, DIX Pixmap, modesetting, GLAMOR, or HDR implementation files
+  changed in those master-only commits. This does not remove the need for a
+  normal local rebase/build before implementation.
+- No open PR currently targets `feature/hdr-color-management`.
+- PR #4240 remains open and separate at
+  `feature/edid-hdr-bounded-capabilities`, head
+  `9fb16af55f5a659ac5b501ae25c78088794cc9e9`; it was not modified.
+- iris-proto `dev` latest spec commit
+  `759edc94e3985077ccf5a1bf1b24b7c82b12fc12` completed exact-head CI:
+  run `47068609784`, conclusion `success`. This validates the spec
+  repository's CI only, not Xserver implementation or runtime behavior.
+- Current container still has no mounted Xserver worktree. No source changes,
+  rebase, or force-push were attempted.
