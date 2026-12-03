@@ -34,6 +34,7 @@
 - #4366 RandR screen-resources shared helper: CRTC IDs, output IDs, mode-info records, then concatenated mode names, with final padding.
 - #4382 `ProcQueryFont`: typed font-property pairs and xCharInfo glyph records; generic reply header is emitted by `X_SEND_REPLY_WITH_RPCBUF`.
 - #4395 `ProcXResQueryResourceBytes`: typed CARD32 serialization of resource-size values and cross-reference specs; removes the in-place response-fragment swaps.
+- #4396 `ProcVidModeGetGammaRamp`: typed CARD16 ramp payload; the allocated ramp length is rounded up to an even count, keeping the three-channel payload 4-byte aligned.
 
 ## Canonical PR inventory
 
@@ -114,6 +115,8 @@
 | [#4382](https://github.com/X11Libre/xserver/pull/4382) | dix: assemble ProcQueryFont reply with rpcbuf | `4997d52db976c79c708b33c2a2e969d15c8bdff7` | Draft / CI pending |
 | [#4395](https://github.com/X11Libre/xserver/pull/4395) | xres: assemble ProcXResQueryResourceBytes payload with rpcbuf | `af74b846b419da8940ee8a581011bdefcb4ebf45` | Draft / CI pending |
 | [#4396](https://github.com/X11Libre/xserver/pull/4396) | vidmode: use typed rpcbuf writes in ProcVidModeGetGammaRamp | `0e21f92c293b0eb6d5373fc723d802be00e28ba6` | Draft / CI pending |
+
+| [#4396](https://github.com/X11Libre/xserver/pull/4396) | xfree86/vidmode: use rpcbuf for gamma ramp reply | `0e21f92c293b0eb6d5373fc723d802be00e28ba6` | Draft / CI pending |
 
 ## Follow-up
 
