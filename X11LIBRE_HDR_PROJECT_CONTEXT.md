@@ -3552,3 +3552,55 @@ Spec follow-up:
   required explicit FD-ownership contract.
 - Still no Xserver implementation changes; the feature branch and PR #4240
   remain untouched.
+
+
+## 2026-12-03 — Follow-up PRIME alias/GBM failure-path audit on refreshed master
+
+Live branch refresh:
+- Xserver `master`: `65f586fd00ef2056f84e8747ec20bd41ba129d48`.
+- Xserver `feature/hdr-color-management`: `2232377dcbe742bf09bbbb12db145576d60c53b4`.
+- Compare: 55 commits ahead / 4 behind, merge base
+  `ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`.
+- iris-proto `dev` received this audit in commit
+  `759edc94e3985077ccf5a1bf1b24b7c82b12fc12`.
+- PR #4240 remains open, head
+  `9fb16af55f5a659ac5b501ae25c78088794cc9e9`, separate branch
+  `feature/edid-hdr-bounded-capabilities`; untouched.
+
+Additional source-level findings on current master:
+
+1. `PixmapShareToSecondary()` exports the backing handle before creating the
+   secondary Pixmap. It does not check `CreatePixmap()` for NULL before
+   calling `ModifyPixmapHeader()`, so allocation failure can dereference
+   NULL; a corrected early-return path would also leak the already-exported
+   handle because the generic API has no independent handle-release callback.
+   Allocate and initialize the secondary Pixmap before exporting the handle.
+   The helper also ignores `ModifyPixmapHeader()` failure.
+2. The generic `SetSharedPixmapBacking()` handle-consumption contract is
+   inconsistent in modesetting: reverse PRIME closes the FD after the import
+   call on both success and failure, while ordinary PRIME's
+   `drmmode_SetSlaveBO()` closes it only on successful GBM import. Make the
+   DDX contract consume-on-return and close the ordinary-PRIME FD on failure.
+3. `gbm_back_bo_from_fd()` allocates `bo_priv_t *data` before its import
+   helper. When both GBM import attempts fail, it returns NULL without
+   freeing `data`. The same leak occurs if an imported BO fails the
+   `gbm_bo_map_or_free()` mapping step: the BO is destroyed before user data
+   is attached, so the BO destroy callback cannot free `data`. Explicitly
+   free it on all unsuccessful paths and correctly unwind any partial map.
+
+The first two findings compound the earlier DIX primary-refcount leak:
+failure-safe construction should allocate/initialize the secondary Pixmap
+first, then export backing, then install backing with a documented
+consume-on-return FD contract; on failure, release the acquired primary
+reference exactly once and destroy the secondary Pixmap.
+
+Spec update:
+- `X11Libre/iris-proto:dev` latest commit
+  `759edc94e3985077ccf5a1bf1b24b7c82b12fc12` includes the refined
+  allocation/handle ordering and GBM `bo_priv_t` failure leak.
+- Exact-head CI has not yet been checked; do not claim tests pass.
+
+No Xserver implementation files or feature-branch commits were changed.
+No local Xserver worktree exists in this execution environment; rebase and
+implementation remain blocked pending the actual owned worktree. PR #4240
+was not modified.
