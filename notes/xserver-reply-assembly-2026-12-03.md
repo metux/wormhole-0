@@ -12,7 +12,7 @@
 
 ## Current status
 
-- 73 canonical per-handler/shared-helper PRs are open, all Draft.
+- 74 canonical per-handler/shared-helper PRs are open, all Draft.
 - No PR has been merged by this migration.
 - CI samples for the PRs are still queued or pending; no passing CI claim is made.
 - PRs were created from the verified base SHA above. Recheck `master` and rebase/reconcile before any merge.
@@ -32,6 +32,7 @@
 - #4352 `ListFontsWithInfo`: per-font reply header macros plus typed font properties and padded name payload.
 - #4366 RandR screen-resources shared helper: CRTC IDs, output IDs, mode-info records, then concatenated mode names, with final padding.
 - #4382 `ProcQueryFont`: typed font-property pairs and xCharInfo glyph records; generic reply header is emitted by `X_SEND_REPLY_WITH_RPCBUF`.
+- #4395 `ProcXResQueryResourceBytes`: typed CARD32 serialization of resource-size values and cross-reference specs; removes the in-place response-fragment swaps.
 
 ## Canonical PR inventory
 
@@ -110,6 +111,8 @@
 | [#4363](https://github.com/X11Libre/xserver/pull/4363) | randr: use reply field macros in ProcRRQueryVersion | 59a4a63bbc8690c9207225875627c9af830cf559 | Draft / CI pending |
 | [#4366](https://github.com/X11Libre/xserver/pull/4366) | randr: assemble screen resources replies with typed rpcbuf writes | cbc1488634789c217387092772474d39828dd1de | Draft / CI pending |
 | [#4382](https://github.com/X11Libre/xserver/pull/4382) | dix: assemble ProcQueryFont reply with rpcbuf | 08adb5026b5c79ad4127e22cc74803916b7a1d1d | Draft / CI pending |
+
+| [#4395](https://github.com/X11Libre/xserver/pull/4395) | xres: assemble ProcXResQueryResourceBytes payload with rpcbuf | `af74b846b419da8940ee8a581011bdefcb4ebf45` | Draft / CI pending |
 
 ## Follow-up
 
