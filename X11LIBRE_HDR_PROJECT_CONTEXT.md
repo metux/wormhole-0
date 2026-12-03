@@ -4643,3 +4643,35 @@ leaving the old record and metadata alive until its final reference drops.
   `65f586fd00ef2056f84e8747ec20bd41ba129d48`.
 - No Surface/Image Description implementation or DRI2 PRIME synchronization
   has been enabled yet.
+
+## 2026-12-03 — DRI3 / DRI2 writable-export boundary audit
+
+Read-only audit against `X11Libre/xserver:feature/hdr-color-management` and
+the current `X11Libre/iris-proto:dev` draft:
+
+- DRI3 single-plane export is `proc_dri3_buffer_from_pixmap()` in
+  `Xext/dri3/dri3_request.c`: it looks up the Pixmap with `DixWriteAccess`,
+  calls `dri3_fd_from_pixmap()`, then transfers the FD with
+  `WriteFdToClient()` before sending the reply.
+- DRI3 multi-plane export is independently implemented by
+  `proc_dri3_buffers_from_pixmap()`: it obtains multiple FDs and sends them
+  in a loop before the reply. A later transfer failure can occur after an
+  earlier FD has escaped.
+- DRI2 `do_get_buffers()` is shared by protocol GetBuffers/GetBuffersWithFormat
+  and internal GLX callers. It can return a real FrontLeft for a Pixmap;
+  Window FrontLeft requests are instead served through FakeFrontLeft. The
+  common helper cannot blindly mark every FrontLeft as writable exposure
+  because GLX also calls it for read-role drawables.
+- `do_get_buffers()` sets `needInvalidate` after publishing the buffer array;
+  the now-exported `DRI2InvalidateDrawableAll()` reaches every Window sharing
+  the backing Pixmap and the Pixmap drawable itself.
+- GLX MakeCurrent's draw-role boundary and the two DRI3 FD-transfer points
+  are not yet modified. The candidate `AVAILABLE/EXPOSED/PROTECTED/DRAINING`
+  policy in iris-proto explicitly leaves exact helper signatures, locking,
+  errors, and complete exporter coverage TBD. No direct-writer admission
+  policy was implemented in this audit.
+
+Implementation boundary remains: accepted IRIS Surface architecture is not
+wire-ABI approval or authorization to implement the full Surface lifecycle.
+Await an explicit owner decision before introducing that protocol/state
+machine; continue only with generic, non-wire prerequisites meanwhile.
