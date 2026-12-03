@@ -4340,3 +4340,86 @@ Xserver HDR branch feature/hdr-color-management advanced by one commit:
   FrontLeft CopyArea and secondary finish after it, rejecting unsupported
   mixed-DDX pairs when either queue drain returns FALSE.
 - PR #4240 remains untouched.
+
+
+## 2026-12-03 — IRIS Pixmap storage-record / DRI2 PRIME lifecycle audit
+
+Read-only audit against `X11Libre/xserver:feature/hdr-color-management`
+HEAD `353701566d69f32c9ad2f14a4d373449099217e7` and current master
+`c7d8a22cd476af5cc3b82f683b24aea975d66db8`.
+
+### DIX private registration and destruction
+
+- `dix/main.c:dix_main()` calls `InitOutput()`, then `InitExtensions()`,
+  then `PixmapScreenInit()` for all screens, then creates root pixmaps.
+  An IRIS extension initialized through `InitExtensions()` can therefore
+  register its `PRIVATE_PIXMAP` key before `PixmapScreenInit()` computes
+  per-screen Pixmap allocation sizes. No late-key registration is needed.
+- `dixDestroyPixmap()` calls `dixScreenRaisePixmapDestroy()` only when
+  `refcnt == 1`, before invoking the DDX `DestroyPixmap` procedure.
+  The DIX pixmap-destroy hook is therefore the right cleanup point for a
+  Pixmap-owned reference to a storage record; `dixFiniPrivates()` itself
+  does not invoke a private destructor.
+- The hook must clear the private pointer and drop only the Pixmap-owned
+  storage reference. Accepted snapshot operations and backend work must hold
+  their own references. No `PixmapRec` or `ScreenRec` layout change is
+  required.
+
+### Shared Pixmap identity
+
+- `PixmapShareToSecondary()` increments the primary Pixmap reference and
+  stores it in `secondary_pixmap->primary_pixmap`. The secondary alias
+  therefore keeps the primary Pixmap object alive. The DRI2 PRIME path
+  reaches this through `DRI2UpdatePrime()`; the separate RandR shared
+  scanout path also uses the helper and must not be mistaken for a DRI2
+  FrontLeft writer.
+- For the audited DRI2 alias, a storage lookup can resolve through the
+  `primary_pixmap` relationship, but this alone is not a complete physical
+  storage-identity contract. Any backing replacement/re-import behind a
+  stable Pixmap pointer must advance or replace the storage generation.
+  Unshare currently detaches the DDX backing and the callers immediately
+  destroy the alias; do not assume the stale `primary_pixmap` pointer is a
+  valid shared-backing indicator after unshare.
+- `RRReplaceScanoutPixmap()` updates CRTC scanout-Pixmap pointers; it does
+  not replace the Window's `GetWindowPixmap()`. For a Composite-redirected
+  Window, DRI2 PRIME aliases the actual redirected backing Pixmap. The
+  separate `redirectpixmap` case in `DRI2UpdatePrime()` is the
+  full-screen, unredirected scanout case and is not the normal active
+  compositor-Surface source.
+
+### Correct synchronous DRI2 PRIME ordering
+
+`ms_dri2_copy_region2()` queues the FrontLeft CopyArea on the selected
+secondary Screen and returns; generic DRI2 reports Damage after the DDX
+callback. The callback has no error return. Therefore Surface admission must
+prove both screens have the required GLAMOR drain capability before the
+source enters `PROTECTED`.
+
+For the synchronous two-sided fallback approved for IRIS-protected DRI2 PRIME
+storage, the concrete order is:
+
+1. At the beginning of a protected FrontLeft write callback, drain the
+   primary GLAMOR queue. This completes any earlier primary snapshot read
+   before the secondary is allowed to modify the shared backing.
+2. Queue the secondary CopyArea write.
+3. Drain the secondary GLAMOR queue before returning from the callback.
+   Damage processing and any subsequent primary snapshot then observe a
+   completed write.
+
+This is the reverse dependency plus writer-to-reader dependency. A primary
+drain performed only immediately before a snapshot would not, by itself,
+prevent a later secondary write from overlapping that snapshot.
+
+### Current implementation boundary
+
+- Commit `353701566d69f32c9ad2f14a4d373449099217e7` adds
+  `glamor_finish_if_initialized(ScreenPtr)` and loads it into the
+  modesetting GLAMOR function table.
+- The exact-head Actions run `47132796226` is still queued; all 20 build,
+  unit, ABI and platform jobs were queued at the last poll. No build result
+  is available.
+- The server-side IRIS storage record, Surface protection/admission lookup,
+  and DRI2 FrontLeft association are not implemented. Do not wire the drain
+  calls until the lookup can prove that the shared backing is actively
+  protected; otherwise every ordinary DRI2 PRIME copy would stall.
+- PR #4240 remains untouched.
