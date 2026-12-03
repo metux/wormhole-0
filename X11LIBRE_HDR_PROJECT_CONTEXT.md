@@ -4312,3 +4312,31 @@ at buffer creation; it is not inferred from the Window Visual or from
 depth/bpp. The secondary FrontLeft alias resolves metadata through its
 refcounted `primary_pixmap` association because `PixmapShareToSecondary()`
 does not clone Pixmap devPrivates.
+
+## 2026-12-03 — GLAMOR safe per-Screen queue-drain API
+
+Xserver HDR branch feature/hdr-color-management advanced by one commit:
+
+- Commit 353701566d69f32c9ad2f14a4d373449099217e7
+  (glamor: add safe per-screen queue drain helper).
+- Added exported glamor_finish_if_initialized(ScreenPtr) in
+  include/glamor.h / glamor/glamor.c. It returns FALSE without
+  dereferencing an absent GLAMOR private; otherwise it makes the Screen's
+  GL context current, calls glFinish(), and returns TRUE.
+- Added the function pointer to modesetting's private GLAMOR API table and
+  loads it through LoaderSymbolFromModule().
+- No public struct layout changed. Existing glamor_finish() remains
+  unchanged. Ordinary DRI2 traffic is not modified and receives no new
+  unconditional synchronization.
+- GitHub Actions push run 47132796226 was queued for the exact commit
+  at the last check; no build/test result is yet available.
+- Important scope boundary: the HDR branch still has no implemented
+  refcounted IRIS Surface/Pixmap metadata lookup or admission predicate.
+  Therefore the DRI2 CopyRegion2 two-sided finish calls are deliberately
+  not wired yet: adding them without an active-Surface predicate would
+  impose global DRI2 stalls and violate the IRIS spec. Next implementation
+  step is to land the server-side Surface metadata/admission lookup and
+  DRI2 buffer association; then gate primary finish before the secondary
+  FrontLeft CopyArea and secondary finish after it, rejecting unsupported
+  mixed-DDX pairs when either queue drain returns FALSE.
+- PR #4240 remains untouched.
