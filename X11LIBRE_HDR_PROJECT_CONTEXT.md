@@ -4868,3 +4868,46 @@ Current Xserver HEAD: `a5b9945978fc27a2b868ddbdd276c560a998ecba`.
 Exact-head Actions run `47171082854` is queued; all build/test/ABI/platform
 jobs have not yet produced results. No local build/test was available.
 No rebase or force-push; PR #4240 remains untouched.
+
+
+## 2026-12-03 — Synchronous immutable source snapshot primitive
+
+The IRIS lifecycle now has a private source-snapshot primitive on
+`X11Libre/xserver:feature/hdr-color-management`.
+
+Current Xserver HEAD: `881bbf0904bbea6c0a2fe34b18f849cc663a4145`.
+Branch relationship: 112 commits ahead / 3 behind master
+`90e2b8cc462ec03adb3c0b992fe8958b8b89370c`, common base
+`65f586fd00ef2056f84e8747ec20bd41ba129d48`. No rebase/force-push.
+Exact-head Actions run `47172623712` is pending; no build/test result yet.
+
+Implemented in `Xext/iris/iris.c` and `iris_priv.h`:
+
+- `IrisSurfaceSnapshotCreate()` captures the current dirty serial, epoch,
+  immutable ImageDescription/PixelFormat refs and Window geometry.
+- It allocates a private same-format Pixmap, validates the complete PixelFormat
+  association, and copies the full backing Pixmap with a GXcopy scratch GC.
+- It acquires an epoch read lease immediately before queueing the copy, then
+  synchronously drains the source Screen GLAMOR queue before releasing the
+  lease. The returned Pixmap is therefore independent of subsequent Window
+  writes; no live-source read remains outstanding.
+- The snapshot retains its private Pixmap/storage identity and its Surface,
+  ImageDescription and PixelFormat references. It survives later Window or
+  Surface teardown without retaining the live source backing.
+- The snapshot captures the Window geometry tuple as well as the separate
+  source revision and Surface epoch number.
+- Only bpp <= 32 is accepted by this baseline GC copy path. Wider FP16 layouts
+  still need a format-aware GLAMOR blit/transform path.
+- `IrisSourceSnapshotIsCurrent()` is the pre-publication stale-revision gate.
+  `IrisSourceSnapshotMarkComplete()` clears the dirty flag only after
+  downstream transform/publication has completed and only if epoch and source
+  revision still match. Dropping an uncompleted snapshot releases the in-flight
+  slot but leaves the Surface dirty for retry.
+
+The helper is not yet called by a scheduler; no transform, output generation,
+producer completion fence, or consumer lease/publication is implemented. The
+full Surface capability mask remains unset on every backend. Therefore this
+work remains dormant and does not enable an incomplete HDR path.
+
+No local build/test was available. The latest exact-head Actions run is still
+pending. PR #4240 remains untouched.
