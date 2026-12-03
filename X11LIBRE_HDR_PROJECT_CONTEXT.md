@@ -4514,3 +4514,36 @@ redirect ownership, aliases, queued writer/snapshot operations and scanout
 use, and retain both fence dependencies. Only after these contracts and
 failure paths are in place should modesetting's FrontLeft writer/snapshot
 fence path be enabled. PR #4240 remains untouched.
+
+
+
+## 2026-12-03 — HDR branch already contains PRIME lifetime fixes
+
+A direct source inspection of `feature/hdr-color-management` HEAD
+`353701566d69f32c9ad2f14a4d373449099217e7` shows that several defects
+listed in the iris-proto audit are already fixed on this branch (the
+iris-proto audit was written against older master snapshots and must not be
+read as a statement that these fixes are absent from the HDR branch):
+
+- `DRI2DrawableGone()` calls `PixmapUnshareSecondaryPixmap()` before
+  dropping the primary sharing reference and destroying the secondary alias.
+- `DRI2UpdatePrime()` keeps `old_redirectpixmap`, publishes a new redirect
+  only after successful `ReplaceScanoutPixmap()`, retires a stale alias, and
+  then drops the old redirect-owner reference.
+- `PixmapShareToSecondary()` allocates the secondary Pixmap before exporting
+  the backing handle, checks allocation and `ModifyPixmapHeader()`, and
+  drops the primary sharing reference if `SetSharedPixmapBacking()` fails.
+- Modesetting `msSetSharedPixmapBacking()` handles `fd == -1` as a
+  reverse-PRIME no-op; the ordinary-PRIME failure path closes the FD, while
+  the success path closes it in `drmmode_SetSlaveBO()`. Reverse PRIME closes
+  the FD after the GLAMOR import attempt.
+- `gbm_back_bo_from_fd()` frees its allocated `bo_priv_t` on import failure.
+
+These are present in the branch diff and should not be reimplemented. The
+remaining open storage questions are backing identity/generation across
+GLAMOR `glamor_egl_exchange_buffers()`, refcounted metadata attached to the
+physical backing rather than just a Pixmap pointer, DRI2 buffer-held Surface
+and epoch references, and the two-way source-writer/snapshot fence lifecycle.
+The `PixmapShareToSecondary()` failure path still deserves a precise audit
+for partially installed DDX backing, but the observed modesetting FD ownership
+is balanced on success and failure.
