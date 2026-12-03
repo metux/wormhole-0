@@ -4911,3 +4911,20 @@ work remains dormant and does not enable an incomplete HDR path.
 
 No local build/test was available. The latest exact-head Actions run is still
 pending. PR #4240 remains untouched.
+
+
+## 2026-12-03 — Snapshot publication predicate tightened
+
+Follow-up commit `175332648365ca4388a182bf68a0612bb4d6e9d3` makes
+`IrisSourceSnapshotIsCurrent()` revalidate the complete current Surface epoch
+predicate, including backing identity and captured Pixmap/Window geometry,
+rather than comparing only the epoch number and source dirty serial. This
+prevents a snapshot from being considered publishable after an in-place
+geometry/backing change that has not yet been reflected in a new epoch.
+
+Current Xserver HEAD: `175332648365ca4388a182bf68a0612bb4d6e9d3`.
+Branch relationship: 113 commits ahead / 3 behind master
+`90e2b8cc462ec03adb3c0b992fe8958b8b89370c`, common base
+`65f586fd00ef2056f84e8747ec20bd41ba129d48`. No rebase/force-push.
+Exact-head Actions run `47172979843` is pending; no build/test result has
+completed. No local build/test available. PR #4240 remains untouched.
