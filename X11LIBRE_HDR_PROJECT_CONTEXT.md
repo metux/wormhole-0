@@ -4675,3 +4675,79 @@ Implementation boundary remains: accepted IRIS Surface architecture is not
 wire-ABI approval or authorization to implement the full Surface lifecycle.
 Await an explicit owner decision before introducing that protocol/state
 machine; continue only with generic, non-wire prerequisites meanwhile.
+
+
+## 2026-12-03 — IRIS Surface lifecycle and read-lease admission refinement
+
+Implementation and review against the current draft
+`X11Libre/iris-proto:dev` (`spec/irisproto.md`, blob
+`2a3b2a7ab4261219b23e82c112ae2bda0201304a`) and
+`X11Libre/xserver:feature/hdr-color-management`:
+
+- Current Xserver HEAD: `fa1df4b1f4a81e2178531c9c18a7232d045a5995`.
+- Branch relationship: 98 commits ahead / 3 behind master
+  `90e2b8cc462ec03adb3c0b992fe8958b8b89370c`; merge base remains
+  `65f586fd00ef2056f84e8747ec20bd41ba129d48`. No rebase or force-push.
+- No open PR targets this branch. PR #4240 remains untouched.
+- The latest exact-head Actions run is `47168538982`; all 20 build,
+  unit/ASan, ABI and platform jobs were queued at the last poll. No build
+  result has been observed. Earlier push runs were cancelled by later pushes.
+  No local build/test was available in this environment.
+
+### Implemented since the prior storage/export audit
+
+- IRIS now has a non-wire internal Context/Surface/Epoch lifecycle with
+  manual-Composite-redirect ownership checks, Window destroy/rebind hooks,
+  geometry-aware epoch identity, DRI2 buffer-held Surface/Epoch references,
+  and invalidation on backing/epoch transitions.
+- Surface admission is conjunctively gated by all required backend
+  capabilities. The modesetting backend currently registers only the
+  synchronous queue-drain primitive; it does not advertise the complete
+  capability mask. Therefore no backend can currently admit an active Surface.
+- The modesetting DRI2 PRIME FrontLeft path has the synchronous two-sided
+  fallback: drain the primary queue before a secondary writer, then drain the
+  secondary queue before returning. Ordinary DRI2 traffic is not drained.
+- DRI3 writable FD imports/exports, DRI2 Pixmap FrontLeft protocol exposure,
+  and GLX Pixmap draw-target MakeCurrent have direct-writer admission hooks.
+  DRI2 Window FrontLeft remains FakeFrontLeft as before.
+- The DRI2 copy path explicitly limits this fallback to formats whose plane
+  mask is representable by its current 32-bit GC mask.
+- GLAMOR's exportable-backing exchange calls the IRIS preflight, swaps
+  PixmapStorage identities with the FBO/EGLImage backing, and then rebinds
+  the Surface to the new backing.
+
+### New lifetime finding and correction
+
+A queue drain is not an external consumer release. The previous code could
+replace an epoch on the same storage, or exchange backing, while
+`read_refs` still represented a consumer reading that physical storage.
+This would allow a new epoch/write or backing transition to race an old read.
+
+Commit `fa1df4b1f4a81e2178531c9c18a7232d045a5995` changes the admission
+rules:
+
+- A new epoch on the same PixmapStorage is rejected while any read lease is
+  held, even when the existing epoch belongs to the same Surface. The Surface
+  suspends and can resume after the final read ends.
+- GLAMOR backing exchange is rejected while read leases remain. Finishing the
+  server GLAMOR queue is not treated as proof that an external consumer has
+  released its read.
+
+### Remaining blockers before enabling Surface publication
+
+- `IrisSurfaceEpochBeginRead()` / `IrisSurfaceEpochEndRead()` are currently
+  lifecycle primitives with no production consumer/lease path wired to them.
+  The source snapshot copy, immutable transformed destination, generation
+  publication, acquire lease, consumer release fence, and quarantine lifecycle
+  are not implemented.
+- `PixmapStorageReplace()` currently has no call sites. Audit and connect every
+  real physical-storage replacement path before relying on its generation
+  semantics; GLAMOR's known export exchange uses `PixmapStorageExchange()`.
+- The current DRI2 synchronous path is only a protected FrontLeft PRIME
+  fallback. It does not establish general write coverage for every DDX,
+  software/Render/EXA/video path, nor the complete source revision serial and
+  snapshot-read boundary required by iris-proto §3.2.9.4.
+- The preferred asynchronous native-fence destination-context wait helper is
+  not implemented. The current path remains synchronous and capability-gated.
+- No wire opcodes, public request ABI, or public resource semantics were
+  introduced by this internal lifecycle work.
