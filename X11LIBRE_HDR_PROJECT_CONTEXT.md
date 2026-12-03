@@ -4588,3 +4588,41 @@ Validation and limits:
   replacement site. Those integrations and their failure paths remain
   required before enabling protected DRI2 writer/snapshot synchronization.
 - PR #4240 remains untouched.
+
+## 2026-12-03 — DRI2 buffer storage retention and invalidation API
+
+Follow-up implementation on `X11Libre/xserver:feature/hdr-color-management`:
+
+- Current HEAD: `0a569b3c40412d5594f6bbeabaf19da489425ca1`.
+- The modesetting `ms_dri2_buffer_private_rec` now retains a reference to
+  the PixmapStorage record alongside its existing Pixmap reference. The
+  reference is released only when the private buffer refcount reaches zero,
+  so swap-event references retain the storage metadata lifetime.
+- `update_front()` replaces the retained storage reference when it changes
+  the buffer's Pixmap. DRI2 pageflip buffer exchange swaps the private
+  storage references in step with `glamor_egl_exchange_buffers()` swapping
+  the Pixmap-attached records.
+- `DRI2InvalidateDrawableAll()` is now exported through `include/dri2.h` as
+  the narrow entry point needed by a future Surface epoch/backing transition
+  to invalidate all DRI2 drawables sharing the backing Pixmap before a new
+  epoch admits writes.
+- `FreePixmap()` now also drops a PixmapStorage reference as a fallback for
+  DDX paths that call it directly rather than reaching it through
+  `dixDestroyPixmap()`. The normal DIX destroy hook clears the private first,
+  so the fallback does not double-unref.
+
+Current validation:
+
+- Exact-head push workflow run `47145369961` is pending/queued; no job result
+  has completed at this checkpoint. The earlier runs for intermediate heads
+  were cancelled by subsequent pushes, so they provide no build evidence.
+- No local build or unit test was run in this environment.
+- Branch is 66 commits ahead and 3 behind master `90e2b8cc462ec03adb3c0b992fe8958b8b89370c`,
+  with merge base `65f586fd00ef2056f84e8747ec20bd41ba129d48`.
+- Still outstanding: attach actual IRIS Surface/epoch/Image Description
+  metadata at modesetting DRI2 back-buffer creation; capture/release those
+  references in the DRI2 private; connect backing replacement to generation
+  replacement and DRI2 invalidation; implement direct-writer admission and
+  the two-way DRI2 PRIME writer/snapshot fence path. No synchronization has
+  been enabled in `ms_dri2_copy_region2()`.
+- PR #4240 remains untouched.
