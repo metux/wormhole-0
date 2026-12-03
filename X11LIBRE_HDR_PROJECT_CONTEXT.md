@@ -4083,3 +4083,40 @@ remains at `6c73a1d1bea22690c9c39db16de43a8fbc04df1a`. It is now
 58 ahead / 1 behind, with the new master commit being the Xephyr fix already
 temporarily carried by the HDR branch. Reconcile/drop that duplicate patch
 during the next rebase. PR #4240 remains untouched.
+
+
+## 2026-12-03 — DRI2 PRIME writer-path scope and PR review workflow
+
+Latest `X11Libre/iris-proto:dev` spec head:
+`9f46ab97d40d01b51937afbba28ff98ae1a352fa`.
+
+Follow-up §3.2.9.5 details:
+
+- The synchronous `glamor_finish()` baseline is gated to an active IRIS-protected backing; ordinary DRI2 traffic must not acquire unconditional `glFinish()` overhead.
+- The actual modesetting DRI2 FrontLeft PRIME path has both screen identities: the primary drawable is passed to the secondary screen's CopyRegion2 callback, and `DRI2UpdatePrime()` returns the secondary shared alias.
+- The redirected-Window path is not eligible for the full-screen DRI2 pageflip path: `can_flip()` requires `DRI2CanFlip(draw)`, which requires the Window to use the root Pixmap and cover the root exactly. Root-window Surfaces and storage exchange/flip paths remain out of the initial profile.
+- The synchronous fallback is valid only when both primary and secondary screens expose supported queue-drain operations. Mixed-DDX PRIME must be rejected if either side cannot provide that operation; do not invoke a modesetting GLAMOR function on a non-GLAMOR Screen.
+- Other DRI3, EXA, video and vendor-private writers remain outside the audited DRI2 guarantee and must be excluded until similarly ordered.
+
+Exact-head spec CI run `47127088368` for `9f46ab97d40d01b51937afbba28ff98ae1a352fa` is queued. No Xserver code or wire ABI has changed.
+
+### Backport PR review workflow
+
+Workspace skills `xlibre-pr-workflow` and `bot-review` were loaded. They require a bot-review comment and verdict label, plus human hardware review for kdrive changes. The three release PRs now have:
+- assignee `metux` (PR #4283 already had `callmetango`, which was preserved);
+- requested team reviewer `X11Libre/dev`;
+- requested hardware reviewers `cepelinas9000` and `stefan11111`;
+- a bot-review comment recording PASS/no blocking code findings, no public struct or `_X_EXPORT` ABI changes, no NVIDIA blob impact, and crash-fix backport-worthiness;
+- label `bot-review-passed`;
+- PR body source reference to master commit
+  `c7d8a22cd476af5cc3b82f683b24aea975d66db8` / PR #4282.
+
+The bot-review comments explicitly state that human kdrive review is still required and a PASS label does not authorize release merge. Current PR heads and CI:
+- #4283 / `b03c342cdcf3111260304d8d65044480c7b53b94`: build success; ABI run `47124048065` still in progress.
+- #4284 / `1b290d4af0d437a7ca73e6f9e2a1983e4fd84b5a`: build `47125685111`, sign-off `47125685370`, ABI `47125685140` queued.
+- #4285 / `a3ffd920c9121b94cc22cf28f446c731d0a978e3`: build `47125703303`, ABI `47125703269` queued.
+All three remain open and mergeable. Release PRs are manual-only by the maintainer; this session must not merge them even after CI/review pass.
+
+PR #4282 itself was already merged after the owner-authorized green CI. A retrospective bot-review comment and PASS label have now been added. The workspace bot-review skill's human kdrive review gate was not satisfied before that master merge; record this process deviation. The three backport PRs have the required hardware reviewers requested and must wait for an APPROVED review from at least one of them.
+
+The backport branches were created directly through the available GitHub API because this session has no access to the workspace clone / `xx-make-pr` command. Their PR metadata was repaired (assignee/team/individual reviewers), and the PR bodies point to the source master commit. Existing branch history was not rewritten to add per-commit `Part-of` trailers because no owner authorization for force-with-lease history rewriting was given; the source commit link is in each PR body instead.
