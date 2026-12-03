@@ -3743,3 +3743,51 @@ Exact-head validation:
   only in the owner's actual worktree; use exact-head CI as supplementary
   evidence, not as a substitute for focused local review.
 - No Xserver implementation files were changed by this context update.
+
+
+
+## 2026-12-03 — Follow-up shared-Pixmap API boundary audit
+
+A follow-up read-only inspection of current Xserver `master`
+`65f586fd00ef2056f84e8747ec20bd41ba129d48` clarified the EXA boundary:
+
+- The DIX ScreenRec hooks used by `PixmapShareToSecondary()` are
+  `ScreenRec::SharePixmapBacking` and
+  `ScreenRec::SetSharedPixmapBacking`.
+- EXA's mixed-Pixmap path has a separate pair of
+  `ExaDriverRec` callbacks. `exaSharePixmapBacking_mixed()` forwards to
+  the EXA driver's export callback; `exaSetSharedPixmapBacking_mixed()`
+  forwards to its import callback and migrates the Pixmap into EXA on
+  success. These are not the DIX helper's ScreenRec callbacks.
+- Therefore the observed modesetting FD-consumption mismatch should be fixed
+  in the modesetting DDX path, not by silently changing a generic DIX or
+  EXA handle-ownership convention. Keep the opaque handle owned/consumed by
+  the receiving driver callback; in modesetting, make the ordinary-PRIME
+  failure path close the exported FD consistently with reverse PRIME.
+- The remaining DIX construction fix is independent: create and initialize
+  the secondary Pixmap before exporting the opaque backing handle, so
+  allocation/header failure cannot strand an exported handle. On failed
+  backing installation, unwind the primary sharing reference exactly once.
+
+The current source still confirms:
+- DRI2 drawable-resource cleanup destroys the secondary alias and its
+  primary sharing reference without calling
+  `PixmapUnshareSecondaryPixmap()`; ordinary PRIME therefore misses the
+  modesetting backing-BO release.
+- The reverse-PRIME `fd == -1` path still falls through to
+  `glamor.back_pixmap_from_fd(-1, ...)`; current unshare callsites destroy
+  the alias immediately afterwards, but the callback should not be mistaken
+  for a general detach implementation.
+
+No Xserver source was modified. These findings are source inspection only;
+no local build or runtime test was possible.
+
+CI progress update for exact-head run `47090106177` on
+`39f5b8c2b032387d620f234db16c49a0a0e5b004`:
+- Additional successful jobs: RHEL 9, ABI check, OpenBSD, Cygwin, macOS,
+  DragonFlyBSD, Gentoo build, and Ubuntu dependency image.
+- Ubuntu build/tests, ASan, Valgrind, Ubuntu-no-GBM, FreeBSD, mingw32,
+  Arch, Solaris, NetBSD, Hurd and SDK-image jobs remained in progress at
+  the second poll; no failures were observed.
+- `Check Signed-Off-By` remains skipped on the push event. No open PR
+  currently targets `feature/hdr-color-management`.
