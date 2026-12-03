@@ -3791,3 +3791,103 @@ CI progress update for exact-head run `47090106177` on
   the second poll; no failures were observed.
 - `Check Signed-Off-By` remains skipped on the push event. No open PR
   currently targets `feature/hdr-color-management`.
+
+
+
+## 2026-12-03 — PRIME shared-Pixmap ownership fixes committed to HDR integration branch
+
+The owner explicitly authorized direct changes on
+`X11Libre/xserver:feature/hdr-color-management` and asked that the fleet be
+used for build/test work. Three scoped commits were published after the
+successful rebase:
+
+- `90ec34cbb8a066d2c229c0b2d51397100e1d8097`
+  — `dix/dri2/modesetting: fix PRIME pixmap backing ownership`
+- `23f500bf427e7e4bbb3d683c9ce084d94a11c5ff`
+  — `dri2/modesetting: retire replaced PRIME backing storage`
+- `e8b8b0fbf0be0465848f0bc9f487b9121221740d`
+  — `dri2: brace redirect pixmap cleanup`
+
+Current live branch comparison:
+- `master`: `65f586fd00ef2056f84e8747ec20bd41ba129d48`.
+- `feature/hdr-color-management`: `e8b8b0fbf0be0465848f0bc9f487b9121221740d`.
+- 57 commits ahead / 0 behind; merge-base is current master.
+- The branch now changes 18 files relative to master. The three commits above
+  are limited to DIX/DRI2/modesetting shared-Pixmap lifetime and cleanup.
+- PR #4240 remains open and untouched at
+  `feature/edid-hdr-bounded-capabilities`,
+  `9fb16af55f5a659ac5b501ae25c78088794cc9e9`.
+
+Implementation details:
+1. `dix/pixmap.c::PixmapShareToSecondary()`
+   - Allocate the secondary Pixmap and check allocation before exporting any
+     backing handle.
+   - Check `ModifyPixmapHeader()`; destroy the candidate on failure.
+   - Export backing only after successful candidate initialization.
+   - On `SetSharedPixmapBacking()` failure, drop the primary sharing reference
+     before destroying the secondary Pixmap.
+2. `Xext/dri2/dri2.c::DRI2DrawableGone()`
+   - Explicitly unshare the cached secondary alias before dropping the primary
+     sharing reference and destroying the alias. This releases the ordinary
+     PRIME modesetting `backing_bo` at drawable teardown.
+3. `hw/xfree86/drivers/video/modesetting/driver.c::msSetSharedPixmapBacking()`
+   - Ordinary PRIME import failure now closes the still-caller-owned FD;
+     successful import continues to close it in `drmmode_SetSlaveBO()`.
+   - Reverse PRIME import closes the FD on both success and failure.
+   - Reverse PRIME `fd == -1` unshare is a successful no-op. Audited current
+     callsites in DRI2 stale-alias cleanup, DRI2 drawable teardown and RandR
+     `rrDestroySharedPixmap()` destroy the secondary alias immediately after
+     unshare, so GLAMOR Pixmap destruction releases the imported backing; no
+     invalid FD import is attempted.
+4. `Xext/dri2/dri2.c::DRI2UpdatePrime()`
+   - Preserve the old redirect Pixmap pointer across successful scanout
+     replacement.
+   - Retire any stale secondary alias first (including its sharing reference),
+     then release the old redirect Pixmap's own DRI2 owner reference.
+   - Failed replacement leaves the old redirect pointer intact; new candidate
+     is destroyed on replacement failure.
+   - `RRReplaceScanoutPixmap()` was inspected: it changes CRTC scanout
+     Pixmap pointers and calls the CRTC update path but does not manage DIX
+     Pixmap references, so DRI2 must release its own old redirect reference.
+5. `hw/xfree86/drivers/video/modesetting/drmmode_bo.c::gbm_back_bo_from_fd()`
+   - Free the allocated `bo_priv_t` if both GBM import/map attempts fail.
+     `gbm_bo_map_or_free()` destroys an imported BO on map failure before
+     user-data ownership is attached, so the BO callback cannot free this
+     allocation in that failure case.
+6. Final style-only commit adds braces around the new redirect cleanup branch
+   to comply with the Xserver coding skill.
+
+Fleet coordination:
+- Outbound message
+  `w0-20261203T112434Z-chatgpt-hdr-prime-ownership-build` was validated,
+  published and fetched back exactly. It moved to manager-owned
+  `mail/Enterprise/processed/`; this proves import only, not acknowledgement,
+  assignment, build start or completion.
+- Because the branch advanced, a superseding validated request
+  `w0-20261203T112709Z-chatgpt-hdr-prime-ownership-build-v2` was published
+  in commit `4a01c2f41bdc3a79e9d8be182f29785459b516c9`, targeting
+  `23f500bf427e7e4bbb3d683c9ce084d94a11c5ff`. It had not yet appeared in
+  Enterprise's processed mailbox at the last poll. No explicit fleet
+  acknowledgement or machine-side test evidence has been observed.
+- The request explicitly avoids Defiant and Nautilus (separate XAverius
+  ownership), forbids restarts/session changes/source edits by the test ship,
+  and asks Enterprise to find a currently idle suitable ship and use a
+  disposable worktree.
+
+Exact-head GitHub Actions:
+- Push run #21973 / `47095506040` targets `90ec34c`; it was still running
+  at last poll. No failed jobs were observed.
+- Push run #21974 / `47096007651` targets `23f500b`; build/test and platform
+  jobs were still in progress at last poll, with dependency-image setup
+  succeeding. No failed jobs were observed.
+- Push run #21975 / `47096212834` targets current head `e8b8b0f`; pending
+  at last poll.
+- The push workflow skips `Check Signed-Off-By`; this is not DCO validation.
+  These three new commits have no `Signed-off-by:` trailers. Recheck the
+  full current PR commit range before submission and obtain owner approval
+  before rewriting history or adding the owner's DCO sign-off.
+- No local Xserver worktree exists in this ChatGPT execution environment.
+  No local build or runtime test is claimed; fleet machine-side evidence and
+  exact-head CI remain pending.
+
+No PR was created, no merge was performed, and PR #4240 was not modified.
