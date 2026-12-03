@@ -4751,3 +4751,33 @@ rules:
   not implemented. The current path remains synchronous and capability-gated.
 - No wire opcodes, public request ABI, or public resource semantics were
   introduced by this internal lifecycle work.
+
+
+## 2026-12-03 — DRI2 pageflip backing-exchange audit
+
+A follow-up audit of the modesetting DRI2 pageflip path found a second GLAMOR
+backing-exchange caller beyond `glamor_egl_make_pixmap_exportable()`:
+`ms_dri2_exchange_buffers()` invokes `egl_exchange_buffers()` directly.
+
+Although the pageflip path refuses to flip the drawable when that drawable has
+an IRIS Surface, a different Window may share either Pixmap backing and own
+the Surface. The prior check on only the flipped drawable was therefore not
+a sufficient storage-lifetime boundary.
+
+Commit `06b99785b3f6bade6feb3e24c00966100d31a20d`:
+
+- Calls `IrisPixmapBackingWillExchange()` for both front and back Pixmaps in
+  `can_exchange()`, after the front Pixmap has been refreshed and before a
+  pageflip is scheduled. A held source-read lease now rejects the exchange.
+- After GLAMOR swaps the physical backings and PixmapStorage identities,
+  calls `IrisPixmapBackingExchanged()` for both Pixmap directions. This
+  rebinds any Surface attached through a different Window sharing either
+  backing and invalidates its stale DRI2 buffers.
+- The ordinary no-IRIS path remains a fast no-op through the storage-state
+  lookup; the existing direct Surface drawable flip exclusion remains.
+
+Current branch HEAD: `06b99785b3f6bade6feb3e24c00966100d31a20d`.
+Exact-head Actions run `47169349528` was pending at the last poll; no build
+or test result is available. The branch remains 98 commits ahead / 3 behind
+master `90e2b8cc462ec03adb3c0b992fe8958b8b89370c`; no rebase or force-push.
+No local build was available. PR #4240 remains untouched.
