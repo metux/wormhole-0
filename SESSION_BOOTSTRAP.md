@@ -843,3 +843,15 @@ Current Xserver master at this checkpoint: \`ba6a3b9ede108bf3538cf7657446d2371b8
 - PR #43 adds CLI and web restart adapter tests; it does not itself change startup latency.
 - Published a strict-preflighted, read-only observation request to Enterprise: `w0-20261130T183139Z-chatgpt-enterprise-observe-defiant-discovery-startup` (publication commit `99f3f20e7d5ae674e541f429d4add219010ccd95`). It asks for timestamp/PID/session correlation of the owner-initiated Defiant and Discovery starts, plugin version/heartbeat/session, effective model, supervisor-ready timing, other ship state and existing #24/#30 telemetry. It explicitly forbids any ship/process action, test message/turn, assignment, or config/source/deployment change. The exact message was fetched back from Wormhole master. Publication is verified; import, acknowledgement and execution are not yet established.
 - No ship/process action was performed by ChatGPT. Wait for actual machine-side timestamps before attributing the delay to catalog lookup or proposing further startup changes.
+
+### Xserver backport CI and runner modernization — 2026-12-03
+
+- Catch-all Xserver task; not XAverius, HDR, or Starfleetctl.
+- Backport PRs for source PR [#4282](https://github.com/X11Libre/xserver/pull/4282) are open:
+  - [#4291](https://github.com/X11Libre/xserver/pull/4291) → `release/25.0`
+  - [#4293](https://github.com/X11Libre/xserver/pull/4293) → `release/25.1`
+  - [#4295](https://github.com/X11Libre/xserver/pull/4295) → `release/25.2`
+- The backport diffs were re-reviewed against the source change and the respective release branches; no issue was found in the reviewed changes. CI was still queued/pending at the last observation, with no reported failures at that checkpoint. Recheck all checks and the exact PR heads; report failures immediately and verify the final result before considering the PRs merge-ready.
+- **Do not merge these PRs into any release branch.** The owner explicitly reserved merge authority; keep all three open until the owner decides otherwise.
+- Follow-up, strictly after all three backport PRs have been merged by the owner: investigate whether the Xserver GitHub Actions runners can be moved to current Ubuntu 26.x images. Check runner-image availability, workflow/toolchain compatibility and third-party action support; make a scoped change, run the full relevant CI matrix, and retain a rollback path. This is a trial/assessment task, not authorization to change runners before the backport PRs are merged.
+
