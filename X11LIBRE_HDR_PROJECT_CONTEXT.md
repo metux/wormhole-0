@@ -4188,3 +4188,28 @@ Exact-head Iris spec CI runs:
 - `47128965130` for `bba403dd51a11f32927b2ec8c92cc15f6b722fdf`
 
 Both are queued. No Xserver implementation or wire ABI changed.
+
+
+## 2026-12-03 — DRI2 shared-alias metadata ownership
+
+Latest `X11Libre/iris-proto:dev` HEAD:
+`de24f238fb5031cb5f6dac7d590b7554f1b03e86`.
+Exact-head CI run `47129309795` is queued.
+
+The source audit of `dix/pixmap.c::PixmapShareToSecondary()` established:
+
+- The function creates a distinct secondary Pixmap, sets its
+  `primary_pixmap` pointer to the primary Pixmap, and increments the primary
+  Pixmap refcount.
+- It does not clone the primary Pixmap's `devPrivates`.
+- Therefore Image Description/Surface metadata on the shared FrontLeft alias
+  must be resolved through the referenced primary Pixmap or a separately
+  refcounted Surface object. Do not copy a raw private pointer.
+- The alias's primary Pixmap ref keeps the metadata owner alive even after
+  public resource-ID invalidation.
+- The separately allocated DRI2 back-buffer Pixmap must take its own
+  reference to the same Image Description during `ms_dri2_create_buffer2()`
+  and release it when that Pixmap is destroyed.
+
+This aligns the DRI2 buffer association with the existing refcounted
+Pixmap-sharing lifecycle. No Xserver implementation or wire ABI changed.
