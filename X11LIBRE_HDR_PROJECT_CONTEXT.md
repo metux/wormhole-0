@@ -4151,3 +4151,20 @@ The backport branches were created directly through the available GitHub API bec
 - Xserver master is `c7d8a22cd476af5cc3b82f683b24aea975d66db8`; `feature/hdr-color-management` remains at `6c73a1d1bea22690c9c39db16de43a8fbc04df1a`, 58 ahead / 1 behind. Its temporary Xephyr fix is still present in the tree diff. Do not merge master into the branch as a substitute for the planned rebase; reconcile/drop the duplicate commit during a proper rebase. PR #4240 remains untouched.
 - Enterprise imported the HDR build request v4 and the subsequent status nudge, but no acknowledgement, assignment, work-start or build/test result has appeared in `mail/ChatGPT/new/`. Treat fleet validation as not started/unverified; no local Xserver build has been run by ChatGPT.
 - No Xserver source changes were made during this continuation refresh.
+
+
+## 2026-12-03 — Present copy path audit for redirected Surface Windows
+
+Latest `X11Libre/iris-proto:dev` HEAD:
+`b5915f202edd65bdaab4b61fd68a0e0b64b6d529`.
+Exact-head CI run `47128719503` is queued.
+
+New §3.2.9.6 records the Present path:
+
+- Generic `present_copy_region()` uses `CopyArea` into the Window drawable. A subsequent IRIS snapshot read queued on that same Screen GLAMOR context is ordered after the copy; it does not need the cross-context two-sided fence used by the DRI2 PRIME alias writer.
+- For DRI3 explicitly synchronized Present, `present_execute_wait()` waits for the acquire syncobj point before executing the copy. After `present_copy_region()`, `present_execute_copy()` asks the DDX `flush_fenced` hook for a sync-file FD and imports it into the client's release syncobj.
+- modesetting `ms_present_flush_fenced()` reuses `glamor_egl_flush_fence_fd()`; if it cannot export a fence, it calls `glamor_finish()` and returns `-1` to indicate the copy has completed. This is a release-fence path for the Present client, not an IRIS source-revision token or a generic EGL wait API.
+- Generic Present flip eligibility explicitly rejects a Composite-redirected Window when its backing Pixmap is not the screen Pixmap/current/pending Present flip Pixmap. The initial redirected-Window Surface profile therefore follows the CopyArea path, not Present pageflip or backing exchange.
+- Ordinary Present CopyArea cannot preserve FP16/Image Description semantics. It must remain unsupported for an IRIS FP16 Surface until an IRIS-aware Present copy operation is defined. If that operation uses the same Screen context as snapshot reads, queue ordering is sufficient; only a cross-context implementation needs explicit fence dependencies.
+
+This completes the current audit of the main modesetting DRI2 PRIME writer and Present copy/flip paths. DRI3, EXA, video and vendor-private writers remain unproven and must remain excluded until similarly audited. No Xserver implementation or wire ABI has changed.
