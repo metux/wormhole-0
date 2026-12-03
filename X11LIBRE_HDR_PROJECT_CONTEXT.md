@@ -4245,3 +4245,42 @@ The initial source-writer matrix is now:
 The original DRI2 audit heading now records that it was revalidated against
 HDR branch HEAD `6c73a1d1bea22690c9c39db16de43a8fbc04df1a`. No Xserver code or
 wire ABI changed.
+
+
+## 2026-12-03 — DRI2 Surface-epoch invalidation path
+
+Latest `X11Libre/iris-proto:dev` HEAD:
+`a9da79693e203cbabecd025afb69b29d718d8712`.
+Exact-head CI run `47129939282` is queued.
+
+The current source audit found a concrete DRI2 invalidation mechanism:
+
+- `DRI2InvalidateDrawableAll()` is currently file-local in generic
+  `Xext/dri2/dri2.c`. It invalidates every Window sharing a backing Pixmap
+  by dispatching each DRI2 drawable's registered per-client invalidation
+  callback.
+- It is already called when `DRI2UpdatePrime()` replaces the secondary
+  alias, after `DRI2ScheduleSwap()`, and by existing drawable/pixmap
+  lifecycle paths. DRI2 also invalidates on Window Pixmap replacement and
+  size changes.
+- `DRI2GetBuffers()` sets `needInvalidate`; the invalidation callback
+  clears the client buffer cache. A subsequent generic `DRI2CopyRegion()`
+  returns `BadValue` if either requested attachment is absent, before
+  reaching the void-returning DDX CopyRegion2 callback.
+- The initial IRIS implementation can expose a narrow internal
+  `DRI2InvalidateDrawableAll()` entry point (or hook the Surface epoch
+  transition into the existing DRI2 lifecycle path), without adding fields
+  to `DRI2ScreenRec`.
+- modesetting `ms_dri2_buffer_private_rec` already has a refcount and owns
+  the DRI2 Pixmap. It can hold a ref to the Surface incarnation and the
+  captured epoch; its Image Description ref on the independently allocated
+  DRI2 back-buffer Pixmap is released with that Pixmap. Outstanding swap
+  events keep the private object alive until its final ref drops.
+- On unmap, redirect-owner loss, reparent, resize, context revoke or backing
+  replacement, invalidate the old DRI2 buffer set before admitting writes in
+  the new Surface epoch. A defensive DDX epoch check remains useful, but
+  generic buffer invalidation is what prevents stale attachments from
+  reaching the void callback and being silently dropped.
+
+This gives a no-DRI2-struct-layout-change route for Surface epoch transitions.
+No Xserver implementation or wire ABI changed.
