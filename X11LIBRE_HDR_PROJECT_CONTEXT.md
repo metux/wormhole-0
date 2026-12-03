@@ -4547,3 +4547,44 @@ and epoch references, and the two-way source-writer/snapshot fence lifecycle.
 The `PixmapShareToSecondary()` failure path still deserves a precise audit
 for partially installed DDX backing, but the observed modesetting FD ownership
 is balanced on success and failure.
+
+## 2026-12-03 — DIX PixmapStorage identity foundation
+
+Implemented on `X11Libre/xserver:feature/hdr-color-management`:
+
+- HEAD: `712964c6a2224bccf487cfa8e31284b97b65c448`.
+- Added an opaque, refcounted `PixmapStorageRec` attached through a
+  `PRIVATE_PIXMAP` devPrivate key. No `PixmapRec` or `ScreenRec` layout
+  changed.
+- The private key is registered immediately after `dixResetPrivates()` and
+  before `InitOutput()`, so its offset exists before Pixmap allocations.
+  `PixmapScreenInit()` installs the per-Screen final-destroy hook; the hook
+  clears the Pixmap pointer and drops only its storage reference before the
+  DDX destroys the Pixmap.
+- Added storage ref/unref, lazy creation, backing replacement with a new
+  monotonically increasing generation, alias sharing, backing exchange, and
+  opaque metadata plus destructor APIs. Get/Create return borrowed refs;
+  asynchronous users must explicitly retain their own ref.
+- `PixmapShareToSecondary()` now shares the storage record only after the
+  DDX backing import succeeds. If metadata sharing fails, it unshares the
+  DDX backing and unwinds the primary Pixmap reference and alias.
+  `PixmapUnshareSecondaryPixmap()` drops the alias's storage ref only when
+  DDX unsharing succeeds.
+- `glamor_egl_exchange_buffers()` swaps the storage records alongside the
+  FBO/EGLImage backing exchange, so metadata follows the backing rather than
+  the stable PixmapPtr.
+
+Validation and limits:
+
+- Exact-head push workflow run `47143844018` is queued; all build, unit,
+  ABI and platform jobs were queued at the last poll. No build/test result
+  has been observed. No local build was available in this environment.
+- HDR branch is 62 commits ahead and 3 behind master
+  `90e2b8cc462ec03adb3c0b992fe8958b8b89370c`, merge base
+  `65f586fd00ef2056f84e8747ec20bd41ba129d48`. No rebase or force-push.
+- This is the storage-identity foundation only. It does not yet attach an
+  IRIS Surface/epoch description, retain storage refs in DRI2 buffers or
+  queued operations, or call `PixmapStorageReplace()` at every backing
+  replacement site. Those integrations and their failure paths remain
+  required before enabling protected DRI2 writer/snapshot synchronization.
+- PR #4240 remains untouched.
