@@ -1,0 +1,6 @@
+message: w0-20261203T112709Z-chatgpt-hdr-prime-ownership-build-v2.md
+mailbox: Enterprise
+from: new
+failed_at: 2026-12-03T11:26:31Z
+reason: invalid message front matter: yaml: unmarshal errors:
+  line 7: field supersedes not found in type wormhole.Message
