@@ -4284,3 +4284,31 @@ The current source audit found a concrete DRI2 invalidation mechanism:
 
 This gives a no-DRI2-struct-layout-change route for Surface epoch transitions.
 No Xserver implementation or wire ABI changed.
+
+
+## 2026-12-03 — DRI2 buffer invalidation and synchronization-scope clarification
+
+Latest `X11Libre/iris-proto:dev` HEAD:
+`4adb2f81fc6b0d6fdb4f872d0bcfe42b057fec73`.
+Exact-head CI run `47130232488` is queued.
+
+The DRI2 epoch section now uses the generic server's existing behavior:
+`DRI2CopyRegion()` returns `BadValue` when an attachment is absent from the
+current buffer array. A Surface epoch transition must synchronously invalidate
+the old DRI2 buffer set (the existing `DRI2InvalidateDrawableAll()` is
+file-local today and would need a narrow internal entry point or lifecycle
+hook). This prevents stale buffers reaching the void-returning DDX callback.
+The DDX private still carries a defensive Surface/epoch reference, retained
+until its existing refcount reaches zero after outstanding swap events.
+
+The GLAMOR CPU-poll/`glamor_finish()` fallback is explicitly limited to
+internal server-side source-writer ordering for the private snapshot path.
+It is not a fallback for the compositor's public ReleaseBuffer consumer
+fence. The public compositor handoff remains governed by §3.2.6 and requires
+a verified GPU-side wait before a published allocation can be reused.
+
+DRI2 back-buffer Image Description association is now explicitly server-set
+at buffer creation; it is not inferred from the Window Visual or from
+depth/bpp. The secondary FrontLeft alias resolves metadata through its
+refcounted `primary_pixmap` association because `PixmapShareToSecondary()`
+does not clone Pixmap devPrivates.
