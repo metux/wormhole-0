@@ -3628,3 +3628,70 @@ was not modified.
   repository's CI only, not Xserver implementation or runtime behavior.
 - Current container still has no mounted Xserver worktree. No source changes,
   rebase, or force-push were attempted.
+
+
+## 2026-12-03 — Confirmed DRI2 drawable teardown leak in ordinary PRIME
+
+A further source audit on Xserver master
+`65f586fd00ef2056f84e8747ec20bd41ba129d48` confirmed the previously open
+DRI2 teardown question:
+
+- The DRI2 drawable-resource cleanup in `Xext/dri2/dri2.c` destroys
+  `prime_secondary_pixmap->primary_pixmap` and then the secondary Pixmap,
+  but does not call `PixmapUnshareSecondaryPixmap()`.
+- The stale-alias path in `DRI2UpdatePrime()` and RandR's
+  `rrDestroySharedPixmap()` do call the unshare helper before destroying
+  the secondary Pixmap.
+- In ordinary PRIME, `msSetSharedPixmapBacking(..., -1)` delegates to
+  `drmmode_SetSlaveBO(..., -1, ...)`, which destroys and clears
+  `msPixmapPriv.backing_bo`.
+- The modesetting Pixmap private record is screen-specific private storage;
+  there is no Pixmap-private destruction callback that frees
+  `backing_bo`. GLAMOR's `glamor_destroy_pixmap()` destroys its FBO and
+  calls `fbDestroyPixmap()`, but does not release the separate
+  modesetting-owned `backing_bo`.
+- Therefore ordinary-PRIME DRI2 drawable teardown leaks the imported GBM BO
+  reference. The teardown must unshare before destroying the alias, and the
+  backing BO must be released exactly once.
+
+Reverse PRIME has a separate cleanup quirk: `msSetSharedPixmapBacking(...,
+-1)` currently falls through to `glamor_back_pixmap_from_fd(..., -1, ...)`,
+which attempts an import with an invalid FD and fails. The DIX helper ignores
+the return value, and its current call sites destroy the alias immediately
+afterward; GLAMOR Pixmap destruction releases the imported FBO/EGLImage
+resources. Make reverse-PRIME unshare an explicit successful no-op for this
+immediately-destroyed alias, or define a real detach operation; never attempt
+an import with FD -1.
+
+Regression coverage required:
+- DRI2 drawable teardown in ordinary PRIME: backing BO destroyed exactly
+  once;
+- stale-alias replacement and RandR shared-Pixmap teardown;
+- reverse PRIME: no invalid-FD import attempt and GLAMOR backing released
+  during Pixmap destruction;
+- preserve primary sharing-reference and redirect-owner reference counts.
+
+Spec update:
+- `X11Libre/iris-proto:dev` commit
+  `90f4db0ee8cd2f47310ccad7b8c28812f3dd7434` records this audit.
+- Exact-head CI run `47086132934` was in progress at the time of this
+  handoff; do not claim a result until it completes.
+
+Live implementation state:
+- Xserver `master`: `65f586fd00ef2056f84e8747ec20bd41ba129d48`.
+- `feature/hdr-color-management`: `2232377dcbe742bf09bbbb12db145576d60c53b4`,
+  55 ahead / 4 behind, merge base
+  `ecdf3f47c4ebdeb9d0430ec3259383fdd64326b8`.
+- The four master-only commits touch
+  `.github/scripts/conf.sh`,
+  `.github/scripts/qemu/run-qemu-build.sh`,
+  `.github/workflows/build-xserver.yml`, `Xext/render/miindex.c`,
+  `hw/vfb/InitOutput.c`, and
+  `hw/xfree86/common/xf86Xinput_priv.h`; no DRI2, DIX Pixmap, modesetting,
+  GLAMOR, or HDR implementation files changed.
+- No open PR targets `feature/hdr-color-management`.
+- PR #4240 remains open and separate at
+  `feature/edid-hdr-bounded-capabilities`, head
+  `9fb16af55f5a659ac5b501ae25c78088794cc9e9`; it was not modified.
+- The current execution container still has no mounted Xserver worktree.
+  No Xserver implementation changes, rebase, or force-push were performed.
