@@ -4213,3 +4213,35 @@ The source audit of `dix/pixmap.c::PixmapShareToSecondary()` established:
 
 This aligns the DRI2 buffer association with the existing refcounted
 Pixmap-sharing lifecycle. No Xserver implementation or wire ABI changed.
+
+
+## 2026-12-03 — Corrected RandR shared-scanout distinction
+
+Latest `X11Libre/iris-proto:dev` HEAD:
+`68eaf4448ea58dceac81ce9f8334ef584e4d4171`.
+Exact-head CI run `47129489415` is queued.
+
+A re-check of §3.2.9.1 showed that modesetting `redisplay_dirty()` belongs
+to the independent RandR shared-scanout Pixmap pair, not the DRI2 FrontLeft
+alias used by the initial Window Surface profile. §3.2.9.7 was corrected:
+the RandR pair is explicitly excluded and must not be treated as another
+writer to the DRI2 Surface backing. The DRI2 FrontLeft CopyRegion2 callback
+remains the audited cross-context writer; DIX/Present copy operations on the
+primary Screen are ordered by the same primary GLAMOR queue.
+
+The initial source-writer matrix is now:
+- same-Screen DIX GC / supported operations: primary queue ordering;
+- redirected-Window Present CopyArea: primary queue ordering, but not an
+  FP16-preserving operation; IRIS-aware Present still required;
+- RandR `redisplay_dirty()`: separate storage, outside initial Surface
+  profile;
+- DRI2 FrontLeft PRIME CopyRegion2: secondary GLAMOR writes shared alias,
+  requires two-sided synchronization;
+- DRI2/Present flips and backing exchange: excluded for initial redirected
+  Window profile;
+- DRI3 direct writers, EXA, video and vendor-private paths: unsupported until
+  separately audited/admitted.
+
+The original DRI2 audit heading now records that it was revalidated against
+HDR branch HEAD `6c73a1d1bea22690c9c39db16de43a8fbc04df1a`. No Xserver code or
+wire ABI changed.
