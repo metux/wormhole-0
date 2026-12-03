@@ -4423,3 +4423,94 @@ prevent a later secondary write from overlapping that snapshot.
   calls until the lookup can prove that the shared backing is actively
   protected; otherwise every ordinary DRI2 PRIME copy would stall.
 - PR #4240 remains untouched.
+
+
+
+## 2026-12-03 — IRIS PRIME storage and writer-fence audit refinement
+
+Revalidated against `X11Libre/iris-proto:dev` and current
+`X11Libre/xserver` refs.
+
+### Current branch/master relationship and CI
+
+- HDR branch remains at
+  `353701566d69f32c9ad2f14a4d373449099217e7`.
+- Xserver master is now `90e2b8cc462ec03adb3c0b992fe8958b8b89370c`.
+  The HDR branch is 59 commits ahead and 3 commits behind (merge base
+  `65f586fd00ef2056f84e8747ec20bd41ba129d48`). The three master-only
+  commits are the Xephyr no-GLX fix (`c7d8a22c`), XI
+  DevicePropertyNotify byte-swap fix (`8a63dc77`), and Composite backing
+  initialization fix (`90e2b8cc`). The Xephyr fix already exists in the HDR
+  branch's modified `hw/kdrive/ephyr/hostx.c`; reconcile it during rebase.
+- There is no open PR for `feature/hdr-color-management`.
+- Exact-head push run `47132796226` for `3537015` is still queued; no CI
+  result has been observed.
+
+### Correct IRIS DRI2 PRIME ordering (refines the synchronous note above)
+
+The current iris-proto §3.2.9.4/§3.2.9.5 explicitly permits a blocking
+`glamor_finish()` baseline only for an actively `PROTECTED` backing, but
+prefers a two-way GPU fence protocol:
+
+1. Before a secondary FrontLeft write, enqueue a wait on the previous
+   primary snapshot-completion fence in the secondary context.
+2. Queue the CopyArea and, inside `ms_dri2_copy_region2()` before return,
+   submit/flush the secondary context and export a writer fence.
+3. The primary snapshot waits on that writer fence before reading.
+4. After the snapshot read, export/retain its completion fence for the next
+   secondary writer.
+
+The OS `FlushCallback` is not a sufficient correctness boundary: GLX
+internal callers of `DRI2CopyRegion()` do not guarantee a client-output
+flush. Damage is only a dirty indication; modesetting can defer actual batch
+submission beyond the Damage report. Do not start a cross-queue snapshot
+directly from Damage. The synchronous baseline is: finish primary before
+secondary write, then finish secondary after queueing the write. It must
+remain strictly Surface-protected and is not a global DRI2 stall.
+
+### Newly consolidated lifecycle defects/prerequisites
+
+- `DRI2DrawableGone()` destroys the cached secondary Pixmap and releases the
+  primary sharing ref without first calling
+  `PixmapUnshareSecondaryPixmap()`. Ordinary PRIME therefore leaves the
+  imported modesetting GBM backing BO attached/leaked. Reverse PRIME currently
+  routes `fd == -1` through the GLAMOR FD-import path; detach semantics must
+  be made explicit without attempting an invalid import.
+- `PixmapShareToSecondary()` must become transactional: check secondary
+  Pixmap allocation and `ModifyPixmapHeader()`; allocate/init the secondary
+  Pixmap before exporting the backing handle; unwind the primary ref exactly
+  once; and define FD ownership consistently for `SetSharedPixmapBacking()`
+  success and failure. Current ordinary-PRIME import failure can leave the FD
+  open, while reverse PRIME consumes it on return, so generic cleanup cannot
+  guess ownership.
+- `DRI2UpdatePrime()` overwrites `redirectpixmap` on successful replacement
+  without retiring the old DRI2-owned reference. Replacement must retain the
+  old pointer, be transactional, and separately retire the old redirect-owner
+  ref and secondary-alias sharing ref. Physical storage release must also
+  wait for queue and scanout/KMS use.
+- GLAMOR `glamor_egl_exchange_buffers()` can exchange FBO/EGLImage/type
+  associations between Pixmap objects without changing their pointers.
+  Therefore a PixmapPtr-only record is insufficient: use stable backing
+  identity plus generation, or prohibit such exchanges while a source is
+  shared/protected/in flight.
+- The DRI2 back-buffer Image Description is explicitly server-associated at
+  buffer creation (not inferred from Window Visual or depth/bpp). Its DDX
+  buffer private must retain the Surface incarnation and epoch. Epoch changes
+  must invalidate cached DRI2 buffers before new-epoch writes are admitted;
+  outstanding swap-event refs retain old Surface/description refs to final
+  release. The secondary FrontLeft alias resolves the association through its
+  refcounted `primary_pixmap`, since DIX does not clone Pixmap devPrivates.
+- On any storage/fence allocation or wait failure, the void DDX callback must
+  use a proven synchronous fallback or ensure the Surface path was never
+  admitted/suspend it before an unsynchronized write. Never silently report
+  Damage and continue.
+
+### Implementation sequencing
+
+The next source work should first land a bounded DIX/DRI2 storage-identity
+foundation and fix the shared-Pixmap construction/teardown ownership defects.
+The record must follow backing generation, carry explicit references for
+redirect ownership, aliases, queued writer/snapshot operations and scanout
+use, and retain both fence dependencies. Only after these contracts and
+failure paths are in place should modesetting's FrontLeft writer/snapshot
+fence path be enabled. PR #4240 remains untouched.
