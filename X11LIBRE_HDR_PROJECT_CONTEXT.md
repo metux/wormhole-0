@@ -3986,3 +3986,100 @@ Enterprise's manager-owned `processed/` mailbox, proving import only.
 No acknowledgement, assignment, work-start or test result was visible at
 the latest check. Enterprise's `new/` mailbox contained no HDR response.
 Do not infer that the requested build/test work started.
+
+
+## 2026-12-03 — GLAMOR fence-wait feasibility and release-backport CI
+
+### Xephyr issue #4276 release backports
+
+The three backport PRs remain open and are based on the latest observed release branch heads:
+
+- PR #4283: `release/25.0`, head
+  `b03c342cdcf3111260304d8d65044480c7b53b94`, mergeable.
+  Build run `47124048082` and ABI run `47124048065` are in progress.
+- PR #4284: `release/25.1`, current head
+  `1b290d4af0d437a7ca73e6f9e2a1983e4fd84b5a`, mergeable.
+  Build run `47125685111`, sign-off run `47125685370`, and ABI run
+  `47125685140` are queued. An earlier ABI attempt
+  `47124056554` failed while configuring the baseline worktree: Meson could
+  not obtain `dri` dependency cflags through the CMake/pkg-config wrapper.
+  The failure occurred before ABI comparison and is presently treated as a
+  CI setup failure, not evidence of an ABI regression. The failed job was
+  retried; wait for the newer run before deciding.
+- PR #4285: `release/25.2`, current head
+  `a3ffd920c9121b94cc22cf28f446c731d0a978e3`, mergeable.
+  ABI run `47125703269` and build run `47125703303` are queued.
+
+The 25.1 and 25.2 backport branches were refreshed against newer release
+branch heads after PR creation. Their current comparisons still show exactly
+two commits ahead / zero behind, and only the intended two files changed:
+`hw/kdrive/ephyr/hostx.c` and `test/meson.build`. The current heads retain
+both the code fix and regression test. Do not merge any backport until its
+current exact-head build, ABI and sign-off checks are green.
+
+The build/test follow-up to Enterprise was published and validated:
+`w0-20261203T142347Z-chatgpt-hdr-prime-build-status-nudge`, Wormhole
+commit `4cd594522cfa4fe8205ed28cc86aa853128ba908`. It appeared in
+Enterprise's processed mailbox, proving import only. No acknowledgement,
+assignment, work start or build result was visible in the latest check.
+There was no corresponding HDR reply in `mail/ChatGPT/new/`.
+
+### Iris specification: GLAMOR native-fence wait and synchronous fallback
+
+Current `X11Libre/iris-proto:dev` HEAD:
+`d16ec2c0fa334a5b93974212960dce6b876fc3cc`.
+
+Three signed-off spec commits extend §3.2.9.4 without defining wire fields,
+opcodes, or public revision IDs:
+
+- `0d82fa8058565be4b17d35608229d94af691ce74` — existing GLAMOR producer
+  fence export, candidate EGL native-fence import + `EGL_KHR_wait_sync`
+  destination wait, sync-file CPU-poll fallback, and FD ownership.
+- `e1fcd3ed1f2d765524767fc41e729db0737e33e8` — synchronous
+  `glamor_finish()` ordering is gated to an active IRIS-protected Surface;
+  ordinary DRI2 traffic must not acquire unconditional `glFinish()`
+  overhead, and every admitted writer path must participate.
+- `d16ec2c0fa334a5b93974212960dce6b876fc3cc` — maps the actual
+  modesetting DRI2 FrontLeft PRIME call chain: generic DRI2 passes the
+  primary drawable to the secondary screen's CopyRegion2 callback;
+  `DRI2UpdatePrime()` returns the secondary shared-Pixmap alias. The callback
+  therefore has both primary and secondary Screen pointers for a conservative
+  active-Surface synchronous boundary.
+
+Source evidence at Xserver HDR HEAD
+`6c73a1d1bea22690c9c39db16de43a8fbc04df1a`:
+
+- `glamor_egl_flush_fence_fd()` exports a sync-file FD after `glFlush()`
+  when `EGL_ANDROID_native_fence_sync` and `EGL_KHR_fence_sync` are
+  available.
+- `glamor_finish()` makes the GLAMOR context current and calls
+  `glFinish()`; modesetting already loads this function and the producer
+  fence export function into its private GLAMOR table.
+- No general EGL native-fence import plus destination-context wait helper
+  exists in the inspected GLAMOR tree.
+- The DRI3 syncobj import code is not a general GL queue wait: it is tied to
+  the DRI3 timeline object lifecycle and uses a CPU poll fallback.
+- The DRI2 CopyRegion2 callback is void and the current FrontLeft path queues
+  CopyArea on the secondary GLAMOR context. A global OS FlushCallback is not
+  a sufficient source revision boundary.
+
+The proposed first correctness implementation is synchronous and only active
+for a protected Surface backing: finish the primary context before a secondary
+writer modifies the shared alias, queue CopyArea, then finish the secondary
+context before the callback returns. The EGL native-fence wait is a later
+optimization, with CPU poll fallback for cross-display/device import failure.
+This does not cover DRI3, EXA, video, or vendor-private writers; any path not
+ordered or intercepted must remain ineligible for Surface publication.
+
+Exact-head Iris spec CI run `47126690998` is queued for
+`d16ec2c0fa334a5b93974212960dce6b876fc3cc`. No Xserver implementation
+or wire ABI was changed for this design update.
+
+### HDR branch rebase reminder
+
+Xserver master is now
+`c7d8a22cd476af5cc3b82f683b24aea975d66db8`; the HDR integration branch
+remains at `6c73a1d1bea22690c9c39db16de43a8fbc04df1a`. It is now
+58 ahead / 1 behind, with the new master commit being the Xephyr fix already
+temporarily carried by the HDR branch. Reconcile/drop that duplicate patch
+during the next rebase. PR #4240 remains untouched.
