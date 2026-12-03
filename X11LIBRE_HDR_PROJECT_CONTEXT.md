@@ -4806,3 +4806,33 @@ Exact-head Actions run `47169623410` is queued with all 20 build, unit/ASan,
 ABI and platform jobs queued; no build/test result has completed. No local
 build/test is available in this environment. No rebase/force-push; PR #4240
 remains untouched.
+
+
+## 2026-12-03 — GLAMOR native-fence wait primitive
+
+Added the missing destination-context half of the candidate asynchronous
+synchronization interface from iris-proto §3.2.9.5 on
+`X11Libre/xserver:feature/hdr-color-management`.
+
+- Current HEAD: `6e166749af2b68539fb93e7ec52e1099bb6135b9`.
+- `glamor_egl_wait_fence_fd(ScreenPtr, int)` consumes the supplied FD on all
+  valid-FD paths. It duplicates the descriptor first for a reliable fallback.
+- When the Screen has a GLAMOR context and both
+  `EGL_ANDROID_native_fence_sync` / `EGL_KHR_fence_sync` and
+  `EGL_KHR_wait_sync` are available, it imports the native fence and queues
+  `eglWaitSyncKHR()` in the target GL context. Successful import transfers
+  ownership of the original FD to EGL; the duplicate is closed after the wait
+  has been queued.
+- If support is absent or import/wait fails, the EGL sync is destroyed as
+  applicable and the retained duplicate is synchronously waited via
+  `xserver_poll()`. Poll errors, invalid FDs, and error revents fail closed;
+  they are never treated as completed dependencies.
+- The modesetting private GLAMOR function table loads the helper. It is not
+  yet called by DRI2; the existing synchronous two-sided drain remains the
+  active correctness path. The full capability mask remains unset.
+
+Exact-head Actions run `47170566554` is queued; no build/test result has
+completed. Intermediate push runs were cancelled by subsequent pushes. No
+local build/test was available. Branch remains 98 commits ahead / 3 behind
+master `90e2b8cc462ec03adb3c0b992fe8958b8b89370c`; no rebase or force-push.
+PR #4240 remains untouched.
