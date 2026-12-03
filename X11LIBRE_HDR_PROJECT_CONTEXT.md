@@ -4626,3 +4626,20 @@ Current validation:
   the two-way DRI2 PRIME writer/snapshot fence path. No synchronization has
   been enabled in `ms_dri2_copy_region2()`.
 - PR #4240 remains untouched.
+
+## 2026-12-03 — PixmapStorage metadata immutability correction
+
+Further lifetime review identified that changing the opaque metadata pointer
+in-place would let outstanding DRI2/snapshot references observe a new
+association or lose the old one before their work completed. The setter is
+therefore now one-shot/immutable for a storage record: a different existing
+association is rejected. Callers must replace the Pixmap's storage record
+and propagate the new identity to aliases (or invalidate/destroy them),
+leaving the old record and metadata alive until its final reference drops.
+
+- Xserver HEAD: `b05fdf827a50494577df70e93627f85f49b72048`.
+- Exact-head workflow run `47145862650` is queued; no build/test result yet.
+- Branch is 67 commits ahead / 3 behind master; merge base remains
+  `65f586fd00ef2056f84e8747ec20bd41ba129d48`.
+- No Surface/Image Description implementation or DRI2 PRIME synchronization
+  has been enabled yet.
