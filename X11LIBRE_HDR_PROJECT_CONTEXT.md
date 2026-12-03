@@ -3695,3 +3695,51 @@ Live implementation state:
   `9fb16af55f5a659ac5b501ae25c78088794cc9e9`; it was not modified.
 - The current execution container still has no mounted Xserver worktree.
   No Xserver implementation changes, rebase, or force-push were performed.
+
+
+
+## 2026-12-03 — Owner-reported rebase completed; live branch verified
+
+The owner completed the rebase of the HDR integration branch locally and the
+updated branch is now published. Live GitHub comparison:
+
+- Xserver `master`: `65f586fd00ef2056f84e8747ec20bd41ba129d48`.
+- Xserver `feature/hdr-color-management` HEAD:
+  `39f5b8c2b032387d620f234db16c49a0a0e5b004`.
+- Compare `master...feature/hdr-color-management`: **54 ahead / 0 behind**;
+  merge base is exactly the current `master` HEAD. The previous checkpoint
+  was 55 ahead / 4 behind, so the four master-only commits have been
+  incorporated and the branch is no longer behind.
+- The aggregate branch diff still contains the expected 15 files across DDC /
+  EDID, modesetting pageflip / vblank state, and associated tests.
+- The new tip commit `39f5b8c` removes two standalone stream-lifetime tests
+  whose assertions are already covered by the more integrated
+  `test_passed_fd_reddup_preserves_pending_event_identity()` and
+  `test_real_stream_close_rejects_old_pending_event()`. The resulting test
+  file retains those end-to-end helper assertions. This is a focused test
+  de-duplication, not a functional source change.
+
+PR #4240 remains separate and unchanged:
+- `feature/edid-hdr-bounded-capabilities` still points at
+  `9fb16af55f5a659ac5b501ae25c78088794cc9e9`.
+- PR #4240 remains open; its branch still has its original four-commit
+  master lag. Do not rebase or otherwise modify it as part of this integration
+  branch work.
+
+Exact-head validation:
+- Push-triggered Actions run `47090106177` targets
+  `39f5b8c2b032387d620f234db16c49a0a0e5b004` and was still in progress at
+  inspection. RHEL 10, Alpine and Gentoo dependency-image jobs had completed
+  successfully; Ubuntu build/tests, ASan, Valgrind, ABI and platform jobs
+  were still running. No failure was observed at that checkpoint.
+- The `Check Signed-Off-By` job was skipped because this is a push run;
+  this is not DCO validation for a future PR.
+- The latest tip commit message does not contain a
+  `Signed-off-by:` trailer. The prior DCO audit recorded 29 earlier
+  commits without trailers. Recheck the full current PR commit range before
+  submission; do not rewrite older history without owner authorization.
+- No local Xserver worktree is available in this ChatGPT execution
+  environment. No local build or test is claimed. Continue implementation
+  only in the owner's actual worktree; use exact-head CI as supplementary
+  evidence, not as a substitute for focused local review.
+- No Xserver implementation files were changed by this context update.
