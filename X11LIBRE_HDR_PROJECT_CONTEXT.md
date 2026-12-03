@@ -3928,3 +3928,61 @@ Fleet validation:
 - Surface support remains a capability-gated proposal. No new IRIS wire ABI or Xserver Surface implementation was added. Further work should audit/define the GLAMOR cross-context fence import/wait path and the DRI2 failure behavior before implementing it.
 
 PR #4240 remains separate and untouched. No local Xserver build/test has been performed by this ChatGPT execution; fleet build/test acknowledgement and evidence are still pending.
+
+
+## 2026-12-03 — Xephyr no-host-GLX fix merged and release backports opened
+
+Issue #4276 is fixed on master:
+
+- PR #4282: https://github.com/X11Libre/xserver/pull/4282
+- Merged with rebase at commit
+  `c7d8a22cd476af5cc3b82f683b24aea975d66db8`.
+- Exact PR head was
+  `772c2545f2ba32f2f02f9e0a73ad31e11418e2b7`.
+- Both exact-head GitHub Actions runs completed successfully:
+  PR run `47116292499` and push run `47116280408`.
+- Inspected the Ubuntu job log: the new regression test
+  `Xephyr without host GLX` passed (0.20 s); the complete
+  `xephyr-glamor` suite reported 45/45 tests passed and 0 failures.
+  Ubuntu Debug, Ubuntu without GBM, ASan, Valgrind, ABI check and the
+  remaining non-skipped jobs also succeeded.
+- Repository merge policy rejected merge and squash methods; rebase merge
+  succeeded after checking the expected PR head.
+
+Backports have been opened against all three requested release branches.
+Each branch contains the guarded XCB reply handling, host-GLX extension
+preflight, GLVND query guard, and the same Xephyr/Xvfb regression test.
+Each PR body explicitly links issue #4276 and identifies #4282 as its source:
+
+- release/25.0: PR #4283
+  https://github.com/X11Libre/xserver/pull/4283
+  branch `backport/4276-release-25.0`, two commits, 32 additions / 3 deletions.
+- release/25.1: PR #4284
+  https://github.com/X11Libre/xserver/pull/4284
+  branch `backport/4276-release-25.1`, two commits, 32 additions / 3 deletions.
+- release/25.2: PR #4285
+  https://github.com/X11Libre/xserver/pull/4285
+  branch `backport/4276-release-25.2`, two commits, 32 additions / 3 deletions.
+
+The backport diffs were checked against their respective release branch heads:
+each contains only `hw/kdrive/ephyr/hostx.c` and `test/meson.build`,
+with both required code and regression test present. GitHub reported
+`mergeable=false` immediately after PR creation while mergeability was
+still being calculated; recheck PR status and CI before merge. No backport
+has been merged yet. Issue #4276 was still open at the first post-merge
+status check; do not assume automatic closure.
+
+HDR integration branch remains
+`feature/hdr-color-management` at
+`6c73a1d1bea22690c9c39db16de43a8fbc04df1a` (58 ahead / 0 behind at the
+last comparison before the master merge). It still contains the temporary
+Xephyr fix commit. Since the fix is now on master, reconcile that temporary
+commit during the next HDR rebase; do not leave a duplicate patch in the
+rebased branch. PR #4240 remains untouched.
+
+Fleet build/test request v4
+`w0-20261203T133740Z-chatgpt-hdr-prime-build-v4` is present in
+Enterprise's manager-owned `processed/` mailbox, proving import only.
+No acknowledgement, assignment, work-start or test result was visible at
+the latest check. Enterprise's `new/` mailbox contained no HDR response.
+Do not infer that the requested build/test work started.
