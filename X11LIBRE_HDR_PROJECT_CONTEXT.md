@@ -5074,3 +5074,25 @@ Verification:
 ### Correction: component code range belongs to Image Description
 
 The prior follow-up note incorrectly grouped missing code-range semantics with the storage association. Per current iris-proto §3.2.1–3.2.2, component code range is part of the Image Description alongside colorimetry and transfer characteristics. The Pixmap association contains the Pixel Format, Image Description and separate alpha interpretation. The packed Pixel Format must not carry code range or alpha association. The current parametric Color Description model still lacks explicit code-range semantics; do not infer full range or implement range/clamping behavior until its precise mapping and out-of-nominal-range policy are designed.
+
+
+## 2026-12-04 — Alpha association validation follow-up
+
+Two small follow-up commits complete and test the alpha-mode separation:
+
+- `e64d32fbed72e50d22b683e849c42e58419d712c` — adds the pure `IrisPackedPixelFormatValidateAlphaMode()` helper and uses it when installing a packed PixelFormat association.
+- `b66644f946b0000ea6286559eef8d39ea10e6371` — corrects the no-alpha unit test to assert that `IRIS_ALPHA_NONE` is accepted and straight alpha is rejected.
+
+Current Xserver branch HEAD: `b66644f946b0000ea6286559eef8d39ea10e6371`.
+
+Exact-head Actions run [#47381737253](https://github.com/X11Libre/xserver/actions/runs/47381737253) targets this HEAD and remains queued; all 20 build/unit/ABI/platform jobs are waiting. Push-event sign-off check is skipped, but each of the three new commits has a Signed-off-by trailer. No local build/test is available or claimed.
+
+The branch is still not rebased. Current `master` is `ac87c142b59e85ffaef5631e8728a93086b12f82`; branch comparison is 131 ahead / 10 behind from merge base `65f586fd00ef2056f84e8747ec20bd41ba129d48`. Upstream changes overlap three branch paths: `Xext/composite/compalloc.c`, `hw/kdrive/ephyr/hostx.c`, and `test/meson.build`. The current upstream overlap includes Composite off-parent-region clearing, Xephyr GLX-less host handling, and a Xephyr-without-host-GLX test. Do not rebase blindly; reconcile these exact changes during a separately authorized rebase. No PR exists for this branch; PR #4240 remains untouched.
+
+### Current implementation boundary
+
+- Alpha interpretation now travels independently from packed Pixel Format through Pixmap association, Surface subscription, epoch, snapshot and generation.
+- `IrisPackedPixelFormatRec` describes only packed UNORM channel layout/presence. Alpha mode is separate association metadata.
+- Component code range is part of Image Description (§3.2.1), not Pixel Format or the Pixmap association. It remains absent from the internal Color Description model and must not be guessed.
+- Relative RGB uses full linear Bradford to D65; absolute XYZ/already-adapted PCS is not implicitly adapted. The owner-approved working space remains linear BT.2020/D65, 203 cd/m², RGBA FP16, linear premultiplied.
+- Section 26.7 still leaves white-point identity precision / validation tolerances open; HLG and non-finite FP16 policy also remain gated. The IRIS wire ABI and complete Surface capability gate remain closed.
