@@ -4928,3 +4928,46 @@ Branch relationship: 113 commits ahead / 3 behind master
 `65f586fd00ef2056f84e8747ec20bd41ba129d48`. No rebase/force-push.
 Exact-head Actions run `47172979843` is pending; no build/test result has
 completed. No local build/test available. PR #4240 remains untouched.
+
+
+## 2026-12-04 — IRIS snapshot scheduler and backend-job quiescence
+
+The Xserver HDR branch now includes the first coalesced IRIS WorkQueue scheduler and
+a follow-up backend-job lifetime guard.
+
+- Current Xserver branch: `feature/hdr-color-management`.
+- Current HEAD: `53ddd3098764337181dff87d207e9d22e4953681`.
+- Scheduler commit: `d5f865d2c3f9b4c8f9b10db62ee887ba90476ff8`.
+- Follow-up declaration/build fixes: `257b05bed684f1e9c98b99f656868f7b64da75cc`
+  and `ac64735a671a873a833aef4e8d9365cea84ea2b7`.
+- Job lifetime/quiesce commit: `53ddd3098764337181dff87d207e9d22e4953681`.
+
+The scheduler uses one coalesced `QueueWorkProc` per Surface. A processor-owned
+snapshot now retains a Screen-ops job reference; the Screen record counts pending
+jobs and active processor callbacks. Backend registration requires a quiesce
+callback. Capability downgrade suspends Surfaces and quiesces accepted jobs.
+Screen unregister disables further scheduling, suspends Surfaces, and requires
+the backend to complete/cancel every outstanding job before the ops record is
+freed. Modesetting treats quiesce failure as fatal before GLAMOR teardown because
+`dixScreenRaiseClose()` ignores the return value of `Screen->CloseScreen`.
+
+No backend currently registers an IRIS snapshot processor; modesetting only
+registers the synchronous queue-drain callback. The full capability mask remains
+closed, so the scheduler is dormant. Producer completion and generation
+publication are still combined in `IrisSourceSnapshotComplete()`; the next
+core/API step must separate them and define generation/consumer-reference lifetime
+before implementing the GLAMOR FP16 transform.
+
+CI status:
+- Exact-head run `47288844684` for `ac64735a671a873a833aef4e8d9365cea84ea2b7`
+  completed with three Ubuntu XTS failures. Build and `xserver:unit` passed;
+  Xvfb and Xephyr aborted with
+  `dixGetPrivateAddr: Assertion 'key->initialized' failed`. The assertion's
+  exact key/caller has not yet been identified.
+- Rerun attempt 2 was queued; its status endpoint timed out during refresh.
+- Exact-head push run `47353945493` for current HEAD
+  `53ddd3098764337181dff87d207e9d22e4953681` is queued; no result yet.
+
+DCO note: commits `d5f865d` and `257b05b` do not contain Signed-off-by trailers;
+`ac64735` is signed off, while `53ddd30` is not. Do not rewrite or force-push
+history without owner approval. PR #4240 remains untouched.
