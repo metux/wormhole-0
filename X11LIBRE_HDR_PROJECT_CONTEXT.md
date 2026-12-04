@@ -24,10 +24,10 @@
 
 - This context is for HDR/color-management work only.
 - Starfleetctl and XAverius implementation are handled in separate ChatGPT sessions. Do not silently switch into either workstream.
-- The separate HDR session should begin by rereading this file, the current workspace HDR topic, current Xserver `master`, and relevant Xserver skills.
-- No Xserver code changes, local builds, or tests were performed as part of this context capture.
+- The separate HDR session should begin by rereading this file, the current workspace HDR topic, Xserver `feature/hdr-color-management` and `master`, and relevant Xserver skills.
+- At this 2026-11-26 checkpoint, no Xserver code changes, local builds, or tests were performed.
 - Do not claim access to local worktrees or resurrect local-only branches unless their actual commits/patches are recovered.
-- Do not implement the proposed architecture as if it were already approved. Resolve open design decisions with the owner first.
+- Apply the owner decisions recorded in the current-state summary and durable decision files. Keep unresolved design and implementation gates closed until explicitly resolved.
 
 ## Verified implementation state (2026-11-26)
 
