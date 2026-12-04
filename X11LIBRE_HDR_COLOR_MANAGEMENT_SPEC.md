@@ -6242,3 +6242,53 @@ Current Xserver branch HEAD:
 75f4fd39bc636c733c62d499cc4c6104df8078c3 (42 ahead / 0 behind master).
 Exact-head push workflow run 46710267351 is pending at this checkpoint. No
 green exact-head conclusion is available. PR #4240 remains untouched.
+
+## 30.94 — Owner-approved RGB component code-range semantics (2026-12-04)
+
+### Scope and representation
+
+**Owner-approved v1 decision (2026-12-04):** define explicit Full Range and RGB Studio-Swing Restricted Range semantics for integer UNORM RGB source components. Component code range is part of the Image Description's source encoding. It is independent of Pixel Format, component packing, channel offsets, bit depth discovery, and alpha association. The server MUST NOT infer it from output capabilities, monitor state, or an implementation default.
+
+The range applies only to the R, G, and B color components. Alpha is not transfer-decoded and is normalized independently using the full representable range of its own UNORM channel; RGB Restricted Range MUST NOT alter alpha.
+
+### Full Range
+
+For an unsigned UNORM component of width `n` bits and stored integer code `c`, Full Range maps to the transfer-function input as:
+
+`x = c / (2^n - 1)`
+
+Full Range is available for every otherwise-supported UNORM channel width. Each RGB component is normalized using its own channel width, so differing RGB channel widths remain valid with Full Range.
+
+### Restricted Range (RGB Studio Swing)
+
+The only Restricted Range encoding in v1 is the conventional RGB Studio-Swing range. It is supported only when R, G, and B have the same component width `n`, with `n >= 8`. Let `s = 2^(n - 8)`; nominal black is `16*s` and nominal white is `235*s`. The transfer-function input is:
+
+`x = (c - 16*s) / (219*s)`
+
+This definition covers 8-bit, 10-bit, 12-bit, 16-bit, and other equal-width integer representations of at least 8 bits without implementation-specific rounding. A Restricted Range description with unequal RGB widths or a component width below 8 bits is invalid. YCbCr ranges, chroma offsets, and other video-range variants are not part of this RGB model and are not implied by this encoding.
+
+### Values outside the nominal range
+
+Range normalization MUST be affine and MUST NOT clamp the stored RGB code to nominal black or white. For Restricted Range, codes below nominal black therefore produce values below 0; codes above nominal white produce values above 1. The transfer function then applies its own defined domain behavior:
+
+- **Linear:** preserve the normalized value, including negative values and values above 1.
+- **sRGB:** use the extended piecewise sRGB decoding function for all real inputs: `x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055)^2.4`. This preserves negative values through the linear segment and values above 1 through the nonlinear segment.
+- **PQ / SMPTE ST 2084:** its EOTF input domain is [0, 1]. Clamp the normalized input to [0, 1] immediately before the EOTF; superblack maps to 0 cd/m² and superwhite maps to the 10,000 cd/m² endpoint. Do not apply the relative-light white rendering policy to PQ.
+
+Any future transfer function must define its behavior for normalized inputs outside [0, 1] before it can be enabled with Restricted Range. Unsupported or undefined transfer/range combinations MUST be rejected rather than silently clamped or reinterpreted.
+
+No subsequent source-to-working-space stage may clamp valid negative or above-1 linear RGB intermediates merely because of gamut conversion or the nominal working-space white. This rule does not override the explicit PQ input-domain clamp above.
+
+### Legacy interpretation and implementation boundary
+
+Where the server supplies the defined implicit legacy sRGB source description for integer RGB pixels, its component range is Full Range. An explicit Image Description always carries its range explicitly. The current Xserver internal model does not yet represent this field; this decision updates the normative design only and does not authorize pixel decoding, a wire ABI, or opening the IRIS Surface capability gate.
+
+### Required validation coverage
+
+- Full Range endpoints for each supported component width.
+- Restricted Range nominal black and white, plus minimum and maximum representable codes.
+- Rejection of Restricted Range with unequal RGB widths or widths below 8 bits.
+- Confirmation that alpha is unaffected by RGB range selection.
+- Linear and extended-sRGB preservation of superblack/superwhite values.
+- PQ clamp behavior immediately before the EOTF, including exact 0 and 10,000 cd/m² endpoints.
+- Rejection of transfer/range combinations whose out-of-domain behavior is not specified.
