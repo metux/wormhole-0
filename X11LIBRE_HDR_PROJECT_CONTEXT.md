@@ -5049,3 +5049,28 @@ A source-level review of `dda3169` found one semantic separation to correct befo
 - The current packed source-format helper covers UNORM layouts up to 32 bpp only. It is not the compositor RGBA16F output format and does not imply FP16 source support.
 - The current model also has no explicit component code-range field/mapping. The iris-proto §3.2.1 draft requires code-range semantics to be explicit and separate from bpp/channel packing. Do not infer full range from the packed format or start pixel-value decoding until that representation is designed.
 - These are internal-model completeness items, not reasons to change the IRIS wire ABI. Keep Surface capability closed.
+
+
+## 2026-12-04 — Separate alpha interpretation from Pixel Format
+
+The Xserver HDR branch now includes commit
+`b16ae0ce30457c103bbc98360ac6a0638ac0da82`:
+[iris: separate alpha association from pixel format](https://github.com/X11Libre/xserver/commit/b16ae0ce30457c103bbc98360ac6a0638ac0da82).
+
+- Removed `alpha_mode` from `IrisPackedPixelFormatRec`; Pixel Format now describes channel presence/layout only.
+- Added alpha interpretation to the immutable Pixmap/storage association, Surface subscription state, source snapshot and published frame generation. Added getters for epoch, snapshot and generation alpha semantics.
+- Rebinding, DRI2 buffer association and private snapshot creation preserve the selected alpha mode.
+- Packed layouts require `IRIS_ALPHA_NONE` exactly when no alpha channel is present; with an alpha channel, a non-NONE alpha interpretation is required.
+- Updated the packed-format unit tests to test channel layout independently of alpha interpretation.
+- This remains an internal model change. No IRIS wire ABI was added and the Surface capability gate remains closed.
+
+Verification:
+- Exact-head Actions run [#47381399163](https://github.com/X11Libre/xserver/actions/runs/47381399163) targets this commit but remains pending with all 20 build/unit/ABI/platform jobs queued. The push-event sign-off check is skipped; the commit itself includes a Signed-off-by trailer.
+- No local build or test was run in this environment.
+- The previous exact-head run for `dda3169` was cancelled by this newer push; do not treat it as a failure or a pass.
+- No PR exists for this branch. PR #4240 remains untouched.
+- The branch has not been rebased; re-check current master divergence and overlapping paths before any rebase.
+
+### Correction: component code range belongs to Image Description
+
+The prior follow-up note incorrectly grouped missing code-range semantics with the storage association. Per current iris-proto §3.2.1–3.2.2, component code range is part of the Image Description alongside colorimetry and transfer characteristics. The Pixmap association contains the Pixel Format, Image Description and separate alpha interpretation. The packed Pixel Format must not carry code range or alpha association. The current parametric Color Description model still lacks explicit code-range semantics; do not infer full range or implement range/clamping behavior until its precise mapping and out-of-nominal-range policy are designed.
