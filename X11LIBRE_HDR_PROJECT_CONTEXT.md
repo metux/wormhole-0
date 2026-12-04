@@ -4936,20 +4936,29 @@ The Xserver HDR branch now includes the first coalesced IRIS WorkQueue scheduler
 a follow-up backend-job lifetime guard.
 
 - Current Xserver branch: `feature/hdr-color-management`.
-- Current HEAD: `53ddd3098764337181dff87d207e9d22e4953681`.
+- Current HEAD: `3b3e03aee7f3b1f3a523ae762ecb2555c7ab9428`.
 - Scheduler commit: `d5f865d2c3f9b4c8f9b10db62ee887ba90476ff8`.
 - Follow-up declaration/build fixes: `257b05bed684f1e9c98b99f656868f7b64da75cc`
   and `ac64735a671a873a833aef4e8d9365cea84ea2b7`.
-- Job lifetime/quiesce commit: `53ddd3098764337181dff87d207e9d22e4953681`.
+- Job lifetime/quiesce commits: `53ddd3098764337181dff87d207e9d22e4953681` and `3b3e03aee7f3b1f3a523ae762ecb2555c7ab9428`.
 
 The scheduler uses one coalesced `QueueWorkProc` per Surface. A processor-owned
 snapshot now retains a Screen-ops job reference; the Screen record counts pending
 jobs and active processor callbacks. Backend registration requires a quiesce
-callback. Capability downgrade suspends Surfaces and quiesces accepted jobs.
-Screen unregister disables further scheduling, suspends Surfaces, and requires
-the backend to complete/cancel every outstanding job before the ops record is
-freed. Modesetting treats quiesce failure as fatal before GLAMOR teardown because
+callback. Capability downgrade disables capabilities, suspends Surfaces, then
+quiesces accepted jobs. Screen unregister disables scheduling, quiesces jobs,
+suspends Surfaces, and frees the ops record only after all jobs complete. Modesetting
+treats quiesce failure as fatal before GLAMOR teardown because
 `dixScreenRaiseClose()` ignores the return value of `Screen->CloseScreen`.
+
+The Screen-ops record is now stored in a `PRIVATE_SCREEN` devPrivate rather than a
+global Screen list. `IrisPrivateInit()` registers both `PRIVATE_SCREEN` and
+`PRIVATE_WINDOW` keys before `InitOutput()`; `IrisInit()` later creates the IRIS
+resource type and installs Window lifecycle hooks. This ordering is important:
+modesetting calls `IrisScreenRegisterQueueDrain()` from its DDX `ScreenInit`,
+which runs inside `InitOutput()`. The earlier placement of key registration after
+`InitOutput()` left keys unavailable to early DDX/extension hooks and is a likely
+source of the XTS `key->initialized` assertion.
 
 No backend currently registers an IRIS snapshot processor; modesetting only
 registers the synchronous queue-drain callback. The full capability mask remains
@@ -4964,10 +4973,12 @@ CI status:
   Xvfb and Xephyr aborted with
   `dixGetPrivateAddr: Assertion 'key->initialized' failed`. The assertion's
   exact key/caller has not yet been identified.
-- Rerun attempt 2 was queued; its status endpoint timed out during refresh.
-- Exact-head push run `47353945493` for current HEAD
-  `53ddd3098764337181dff87d207e9d22e4953681` is queued; no result yet.
+- Rerun attempt 2 status could not be retrieved because the Actions endpoint timed out.
+- Push run `47353945493` for `53ddd3098764337181dff87d207e9d22e4953681` was cancelled
+  when the next commit was pushed.
+- Exact-head push run `47355177753` for current HEAD
+  `3b3e03aee7f3b1f3a523ae762ecb2555c7ab9428` is queued; no result yet.
 
-DCO note: commits `d5f865d` and `257b05b` do not contain Signed-off-by trailers;
-`ac64735` is signed off, while `53ddd30` is not. Do not rewrite or force-push
+DCO note: commits `d5f865d`, `257b05b`, `53ddd30`, and `3b3e03a` do not contain
+Signed-off-by trailers; `ac64735` is signed off. Do not rewrite or force-push
 history without owner approval. PR #4240 remains untouched.
