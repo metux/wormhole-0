@@ -5132,3 +5132,44 @@ Owner-approved decision: `RelativeLightWhiteLuminance` is rendering policy, not 
 - `X11Libre/iris-proto:dev` HEAD: `140e21c68f75b4d9d28f201ed05281c6f0ade576`.
 - `metux/wormhole-0:master` architecture decision/spec update: `c26fa9192d24d52e445b243dec67238c3b2acca7`.
 - Follow-up wording cleanup in the HDR design spec removes remaining suggestions that physical relative-white luminance is a Color Description field. Component code range remains Image Description semantics and is still not implemented in the internal model.
+
+
+## 2026-12-04 — Internal RGB component code-range model
+
+The Xserver HDR branch now includes commit
+`e3bdcce26a34fe418f8832d27aa86e20c40c5c30`:
+[iris: model RGB component code ranges](https://github.com/X11Libre/xserver/commit/e3bdcce26a34fe418f8832d27aa86e20c40c5c30).
+
+- `IrisColorDescriptionRec` now carries `component_range`, with explicit
+  `IRIS_COMPONENT_RANGE_FULL` and
+  `IRIS_COMPONENT_RANGE_RGB_STUDIO_SWING` values. This belongs to the Image
+  Description, not to `IrisPackedPixelFormatRec` or alpha association.
+- `IrisColorDescriptionValidate()` rejects unknown range values and rejects
+  RGB Studio-Swing for XYZ descriptions.
+- `IrisPackedPixelFormatValidateColorDescription()` validates the paired
+  Image Description and packed UNORM layout. Full Range permits different
+  RGB channel widths; Studio-Swing requires equal R/G/B widths of at least
+  eight bits. Alpha width and association remain independent.
+- Focused unit coverage was added for enum validation, XYZ rejection,
+  unequal and sub-eight-bit Studio-Swing layouts, and differing-width Full
+  Range layouts.
+- This is representation and validation groundwork only. It does not decode
+  pixel values, clamp samples, implement the range equations, change the IRIS
+  wire ABI, or open any Surface capability.
+
+Verification:
+- Current Xserver branch: `feature/hdr-color-management`.
+- Current HEAD: `e3bdcce26a34fe418f8832d27aa86e20c40c5c30`.
+- Exact-head Actions run
+  [#47399105367](https://github.com/X11Libre/xserver/actions/runs/47399105367)
+  is queued. All 19 build/unit/ABI/platform jobs remain queued; the
+  push-event Signed-Off-By check is skipped. No CI pass or local build/test
+  is claimed.
+- The previous exact-head run `47392844144` belongs to the previous HEAD
+  `c8e2498`; it is not verification of this commit.
+- No rebase or force-push was performed. No PR targets this branch; PR #4240
+  remains untouched.
+- The full Surface capability gate and wire ABI remain closed. The next
+  implementation step must preserve the already approved range equations
+  and out-of-nominal-range behavior; do not begin decoding until the
+  remaining transfer-function and numeric-policy gates are resolved.
