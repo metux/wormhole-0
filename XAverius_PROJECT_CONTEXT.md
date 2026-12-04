@@ -15,10 +15,11 @@ Refresh all branches, HEADs, task-board entries, worktree ownership, and the cur
 
 ### Current owner override
 
-- **Nautilus** is responsible for the current XAverius implementation continuation, working only on `X11Libre/xserver:wip/xaverius-nautilus`.
-- The owner explicitly removed **Defiant** from this workstream and assigned it to Nautilus. This overrides the older Defiant/`wip/xaverius` routing in historical W0-153 task files and prior handoff notes.
-- Do not send XAverius implementation requests to Defiant or modify `wip/xaverius` from this session. Treat `wip/xaverius` as the comparison/base branch unless the owner explicitly changes the assignment again.
-- Preserve single-writer ownership on `wip/xaverius-nautilus`; ChatGPT performs the independent owner-side review. Enterprise remains coordination/status only, not a technical reviewer.
+- **Sirius** is the sole XAverius implementation writer on `X11Libre/xserver:wip/xaverius-nautilus`, effective 2026-12-04. This owner decision is permanent until the Nautilus Comms failure is definitively diagnosed and the owner explicitly restores Nautilus.
+- **Nautilus is stood down** from all XAverius source/worktree activity. Preserve its worktree and local-only changes; no parallel writes. The handover is recorded in `decisions/2026-12-04--xaverius-writer-handover-to-sirius.md`.
+- The owner previously removed **Defiant** from this workstream. Do not route XAverius implementation to Defiant or modify `wip/xaverius`; treat that branch as comparison/base unless the owner explicitly changes the assignment.
+- Preserve single-writer ownership on `wip/xaverius-nautilus`; ChatGPT performs independent owner-side review. Enterprise remains coordination/status only, not a technical reviewer.
+- Publication/import of the Sirius assignment is not acknowledgement. Require explicit Sirius acknowledgement, correlated active-session turn evidence, exact local branch/HEAD/dirty status, and confirmation Nautilus has stopped writing before treating the handover as operationally accepted.
 - Enterprise may coordinate and report delivery/status, but does not perform XAverius technical audits, code/spec reviews, PASS/BLOCK decisions, or approval.
 - The project owner performs independent technical review. Implementation must continue with the next bounded task and must not wait for an Enterprise audit gate.
 - Known task reference: `7f540f6aaa`. Verify it against the current task board before relying on it.
