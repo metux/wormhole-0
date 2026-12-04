@@ -5014,3 +5014,28 @@ The branch remains based on the earlier HDR integration work; it has not been re
 - DCO: the scheduler/quiescence/generation/GLAMOR commits on this branch do not all contain `Signed-off-by` trailers. Do not rewrite or force-push history without explicit owner approval.
 - The parametric Color Description model and linear Bradford semantics are owner-approved design directions, but the v1 mandatory transfer-function set remains open. HLG absolute-luminance semantics, non-finite FP input policy, validation tolerances and canonical white-point precision also remain open.
 - The next transform implementation must not guess those unresolved semantics. In particular, agree the v1 source transfer-function set before implementing the Color Description decoder/shader. The compositor-facing working space remains the approved linear BT.2020/D65, 203 cd/m², RGBA FP16, linear-premultiplied contract.
+
+
+## 2026-12-04 — Typed IRIS parametric color and packed-pixel model
+
+The Xserver HDR implementation branch advanced to:
+
+- Repository: `X11Libre/xserver`
+- Branch: `feature/hdr-color-management`
+- HEAD: `dda3169ea95acf89cdf7f86378d9c9c312f145d1`
+- Commit: [iris: add typed parametric color and pixel formats](https://github.com/X11Libre/xserver/commit/dda3169ea95acf89cdf7f86378d9c9c312f145d1)
+- Parent: `585ee3c985d05de8b0c016b330e0ca309fef5c59`
+- The commit has a `Signed-off-by` trailer. It adds immutable typed parametric RGB/XYZ color descriptions, explicit packed UNORM channel/alpha layouts, constructors/getters, validation helpers and focused unit tests. It does not define IRIS wire fields or advertise Surface capability.
+
+Current verification:
+- Exact-head GitHub Actions run [#23130](https://github.com/X11Libre/xserver/actions/runs/47367582011) targets the exact HEAD but remains `queued`; all 20 build/unit/ABI/platform jobs are queued. The sign-off check is skipped on this push event. No CI success or local build/test is claimed.
+- No PR exists for this branch. PR #4240 remains untouched.
+- No rebase or force-push was performed. The branch's known upstream divergence/overlapping files must be rechecked before any rebase.
+- The previous exact-head context entry at `ec6c8a604c94dd2d8ec7b7dabc53274a3c40730c` is superseded by the branch HEAD above.
+
+Next implementation boundary:
+- The typed model is an internal foundation only. Keep the IRIS wire ABI unfrozen and the full Surface capability mask closed.
+- The owner-approved source-to-working-space contract remains linear BT.2020/D65, 203 cd/m² scale, RGBA FP16, linear premultiplied alpha; use full linear Bradford for relative RGB with non-D65 white, and never adapt absolute XYZ/already-adapted PCS implicitly.
+- The HDR project context still records the mandatory v1 transfer-function set, validation tolerances/canonical white-point precision and non-finite FP16 policy as unresolved. Do not implement or advertise a complete decoder/shader by guessing these.
+- HLG remains unsupported pending system-gamma/nominal-peak semantics. The iris-proto document is still an ABI skeleton; do not infer wire opcodes/layouts from these internal structs.
+- Once exact-head CI is available, add the CPU reference colorimetric matrix path and numeric tests as a separate bounded step; keep transfer decoding, code-range interpretation, luminance scaling and alpha handling explicit and independently testable.
