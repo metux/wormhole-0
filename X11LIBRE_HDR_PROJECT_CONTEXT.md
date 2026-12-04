@@ -10,9 +10,9 @@
 
 ## Current HDR implementation state — verified 2026-12-04
 
-- Xserver repository: `X11Libre/xserver`, branch `feature/hdr-color-management`, HEAD `c8e2498ec2f4798469aef7a8fdce92547923950e`.
-- Exact-head GitHub Actions run `47392844144`: queued; all 20 build/unit/ABI/platform jobs remain queued. No local build/test is claimed.
-- Branch comparison: 132 commits ahead / 10 behind current master `ac87c142b59e85ffaef5631e8728a93086b12f82`, merge base `65f586fd00ef2056f84e8747ec20bd41ba129d48`. Do not rebase blindly; upstream overlaps still need deliberate reconciliation.
+- Xserver repository: `X11Libre/xserver`, branch `feature/hdr-color-management`, HEAD `f828636a3710a041dbfab4a01b4f220572a5c9f1`.
+- Exact-head GitHub Actions run `47420261058`: queued; all 20 build/unit/ABI/platform jobs remain queued. No local build/test is claimed.
+- Branch comparison last verified at parent `7eab08ae054014d9e3a7d864ac11367809f43a2e`: 134 commits ahead / 10 behind current master `ac87c142b59e85ffaef5631e8728a93086b12f82`, merge base `65f586fd00ef2056f84e8747ec20bd41ba129d48`. The current branch adds one further commit. Do not rebase blindly; upstream overlaps still need deliberate reconciliation.
 - No PR targets this branch; PR #4240 remains untouched.
 - IRIS internal model now has typed parametric RGB/XYZ Color Descriptions, packed UNORM Pixel Formats, and separately associated alpha interpretation. Commit `c8e2498` removes `reference_white_nits` from the Image Description model and adds a distinct finite-positive `IrisRenderingPolicyRec` for relative-light white mapping.
 - Owner-approved relative-light policy: session/server-wide, output-independent, default 203 cd/m²; applies equally to explicit relative-light RGB and implicit legacy sRGB. PQ and absolute XYZ/PCS bypass it. The common working space remains linear BT.2020/D65, 203 cd/m² scale, RGBA FP16, linear premultiplied alpha.
@@ -5196,3 +5196,15 @@ The branch remains 134 commits ahead / 10 behind master, with merge base
 `65f586fd00ef2056f84e8747ec20bd41ba129d48`; numerous upstream paths overlap,
 including `Xext/iris/iris.c`, `Xext/iris/iris_color.c`,
 `Xext/iris/iris_color.h`, and `test/meson.build`. Do not rebase blindly.
+
+
+## 2026-12-04 — Parametric description validation independent of packed format
+
+Xserver commit `f828636a3710a041dbfab4a01b4f220572a5c9f1`:
+[iris: validate parametric descriptions independently](https://github.com/X11Libre/xserver/commit/f828636a3710a041dbfab4a01b4f220572a5c9f1).
+
+- `IrisPixmapAssociate()` now validates every typed parametric Color Description even when paired with an opaque backend Pixel Format. Packed-format cross-validation remains conditional on the packed representation.
+- Typed-description and packed-alpha checks now run before allocating Pixmap storage-private metadata, so rejected associations do not create unnecessary state.
+- The commit includes a `Signed-off-by` trailer.
+- Exact-head Actions run `47420261058` targets this commit and is queued. No local build/test or CI pass is claimed.
+- No PR targets the HDR branch; PR #4240 remains untouched. Existing DCO gaps in older branch history remain unresolved and must not be rewritten without owner approval.
