@@ -2,10 +2,23 @@
 
 **Purpose:** durable handoff for a dedicated ChatGPT session working only on HDR / color management in X11Libre. This file is the technical context; refresh live GitHub state before making implementation decisions. It is not an authorization to modify code or to revive historical branches.
 
-**Last verified context refresh:** 2026-12-03 (UTC).  
-**Primary implementation repository:** `X11Libre/xserver`, target branch `master`.  
+**Last verified context refresh:** 2026-12-04 (UTC).  
+**Primary implementation repository:** `X11Libre/xserver`, target branch `feature/hdr-color-management` (current HEAD recorded below).  
 **Related workspace notes:** `X11Libre/mpbt-workspace:mtx/agent-config/.starfleet-ai/dashboard/topics/xlibre/hdr-display-support.md`.  
-**Normative authority:** owner decisions and current Xserver source/specifications. This handoff records verified facts and proposals separately.
+**Normative authority:** owner decisions, `X11LIBRE_HDR_COLOR_MANAGEMENT_SPEC.md`, and `X11Libre/iris-proto:dev`. This handoff records verified facts and proposals separately.
+
+
+## Current HDR implementation state — verified 2026-12-04
+
+- Xserver repository: `X11Libre/xserver`, branch `feature/hdr-color-management`, HEAD `c8e2498ec2f4798469aef7a8fdce92547923950e`.
+- Exact-head GitHub Actions run `47392844144`: queued; all 20 build/unit/ABI/platform jobs remain queued. No local build/test is claimed.
+- Branch comparison: 132 commits ahead / 10 behind current master `ac87c142b59e85ffaef5631e8728a93086b12f82`, merge base `65f586fd00ef2056f84e8747ec20bd41ba129d48`. Do not rebase blindly; upstream overlaps still need deliberate reconciliation.
+- No PR targets this branch; PR #4240 remains untouched.
+- IRIS internal model now has typed parametric RGB/XYZ Color Descriptions, packed UNORM Pixel Formats, and separately associated alpha interpretation. Commit `c8e2498` removes `reference_white_nits` from the Image Description model and adds a distinct finite-positive `IrisRenderingPolicyRec` for relative-light white mapping.
+- Owner-approved relative-light policy: session/server-wide, output-independent, default 203 cd/m²; applies equally to explicit relative-light RGB and implicit legacy sRGB. PQ and absolute XYZ/PCS bypass it. The common working space remains linear BT.2020/D65, 203 cd/m² scale, RGBA FP16, linear premultiplied alpha.
+- Normative HDR design spec cleanup and durable decision are in Wormhole master commit `96c89f5787eca6d5d3a87f2225d6fbdf00e2af3c`; durable decision file: `decisions/2026-12-04--relative-light-reference-white-rendering-policy.md`.
+- IRIS protocol draft `X11Libre/iris-proto:dev` HEAD: `140e21c68f75b4d9d28f201ed05281c6f0ade576`; §3.2.1 now explicitly keeps relative-white luminance mapping in rendering policy, not per-image Image Description data.
+- The full Surface capability gate and wire ABI remain closed. The rendering-policy struct is groundwork only: no transform or session configuration is wired. Component code range is Image Description semantics but is not yet represented in the current internal struct. HLG, white-point precision/tolerances, non-finite FP16 policy and mandatory v1 transfer-function scope remain gated/open.
 
 ## Session scope and boundaries
 
@@ -50,7 +63,7 @@ The old PoC contains relevant design/source material in `glamor/hdrext/`, shader
 
 Keep XLibre's protocol and implementation independent. The historical DeepColor discussion is useful for drawable metadata and compositor capability discovery, but compatibility concerns around a new core visual class remain relevant.
 
-## Unresolved design decisions — owner review required
+## Historical unresolved design decisions — initial 2026-11-26 checkpoint (later owner decisions below supersede conflicting items)
 
 Do not silently choose defaults for these:
 
@@ -62,12 +75,12 @@ Do not silently choose defaults for these:
 - **Legacy compatibility:** preserve existing 8-bit direct/low-overhead presentation when no color conversion is requested. HDR must not silently force every client through an external compositor or Vulkan layer.
 - **Acceleration:** DRM color-pipeline/overlay features may be opportunistic optimizations, never a correctness prerequisite; retain a correct shader/software fallback.
 
-## Proposed architecture baseline (discussion draft, not normative)
+## Historical proposed architecture baseline (later owner decisions and the normative specification supersede conflicting details)
 
 Keep source-image description and output signaling separate.
 
 ### Source image description
-An immutable, versioned description of primaries, white point, transfer function, reference white and luminance range. Associate static content semantics with a drawable/window. If dynamic metadata is needed, attach it to a frame/presentation transaction rather than racing mutable window properties.
+An immutable, versioned description of source encoding: primaries, white point, transfer characteristics/output light domain, and explicit component code range. Physical luminance mapping for relative-light encodings is supplied separately by rendering policy. Associate static content semantics with a drawable/window. If dynamic metadata is needed, attach it to a frame/presentation transaction rather than racing mutable window properties.
 
 ### Output description
 Per-output sink capabilities and selected output mode/colorspace/bit depth. Read capabilities from EDID; select an output encoding only when both sink and DRM driver support it.
