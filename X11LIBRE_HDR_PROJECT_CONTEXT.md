@@ -5039,3 +5039,13 @@ Next implementation boundary:
 - The HDR project context still records the mandatory v1 transfer-function set, validation tolerances/canonical white-point precision and non-finite FP16 policy as unresolved. Do not implement or advertise a complete decoder/shader by guessing these.
 - HLG remains unsupported pending system-gamma/nominal-peak semantics. The iris-proto document is still an ABI skeleton; do not infer wire opcodes/layouts from these internal structs.
 - Once exact-head CI is available, add the CPU reference colorimetric matrix path and numeric tests as a separate bounded step; keep transfer decoding, code-range interpretation, luminance scaling and alpha handling explicit and independently testable.
+
+
+### Follow-up review note for the typed model
+
+A source-level review of `dda3169` found one semantic separation to correct before implementing the transform:
+
+- `IrisPackedPixelFormatRec` currently embeds `alpha_mode`. The IRIS model requires the Pixel Format to describe channel presence/layout only; straight, encoded-premultiplied and linear-premultiplied interpretation belongs to the Pixmap/image-storage association. Move alpha mode into the internal association (and retain/copy it through Surface epoch, snapshot and generation metadata); do not leave it as a PixelFormat property.
+- The current packed source-format helper covers UNORM layouts up to 32 bpp only. It is not the compositor RGBA16F output format and does not imply FP16 source support.
+- The current model also has no explicit component code-range field/mapping. The iris-proto §3.2.1 draft requires code-range semantics to be explicit and separate from bpp/channel packing. Do not infer full range from the packed format or start pixel-value decoding until that representation is designed.
+- These are internal-model completeness items, not reasons to change the IRIS wire ABI. Keep Surface capability closed.
