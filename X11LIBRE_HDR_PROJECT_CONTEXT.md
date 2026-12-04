@@ -5173,3 +5173,26 @@ Verification:
   implementation step must preserve the already approved range equations
   and out-of-nominal-range behavior; do not begin decoding until the
   remaining transfer-function and numeric-policy gates are resolved.
+
+
+### Follow-up: enforce range/layout compatibility at Pixmap association
+
+Follow-up Xserver commit
+`7eab08ae054014d9e3a7d864ac11367809f43a2e`:
+[iris: validate image range at pixmap association](https://github.com/X11Libre/xserver/commit/7eab08ae054014d9e3a7d864ac11367809f43a2e)
+calls `IrisPackedPixelFormatValidateColorDescription()` from
+`IrisPixmapAssociate()` whenever both the Image Description and Pixel
+Format use the typed parametric/packed representations. This ensures the
+Studio-Swing width constraints are enforced at the actual association
+boundary, not merely exposed as a standalone helper. Opaque descriptions or
+formats continue through their existing callback-defined path.
+
+Current Xserver HEAD is now
+`7eab08ae054014d9e3a7d864ac11367809f43a2e`. Exact-head Actions run
+[`47399417413`](https://github.com/X11Libre/xserver/actions/runs/47399417413)
+is queued; no build/test result is available yet. The earlier run
+`47399105367` targets the immediately preceding commit and is superseded.
+The branch remains 134 commits ahead / 10 behind master, with merge base
+`65f586fd00ef2056f84e8747ec20bd41ba129d48`; numerous upstream paths overlap,
+including `Xext/iris/iris.c`, `Xext/iris/iris_color.c`,
+`Xext/iris/iris_color.h`, and `test/meson.build`. Do not rebase blindly.
