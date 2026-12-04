@@ -5096,3 +5096,17 @@ The branch is still not rebased. Current `master` is `ac87c142b59e85ffaef5631e87
 - Component code range is part of Image Description (§3.2.1), not Pixel Format or the Pixmap association. It remains absent from the internal Color Description model and must not be guessed.
 - Relative RGB uses full linear Bradford to D65; absolute XYZ/already-adapted PCS is not implicitly adapted. The owner-approved working space remains linear BT.2020/D65, 203 cd/m², RGBA FP16, linear premultiplied.
 - Section 26.7 still leaves white-point identity precision / validation tolerances open; HLG and non-finite FP16 policy also remain gated. The IRIS wire ABI and complete Surface capability gate remain closed.
+
+
+## 2026-12-04 — Relative-light white luminance moved to rendering policy
+
+Owner-approved decision: `RelativeLightWhiteLuminance` is rendering policy, not Image Description data. The durable decision is recorded in `decisions/2026-12-04--relative-light-reference-white-rendering-policy.md`.
+
+- Parametric Image Descriptions contain source colorimetry, transfer characteristics and explicit component code range; they do not carry `reference_white_nits` or another physical luminance multiplier for relative-light white.
+- Relative-light transfer decoding produces normalized linear values. The session/server-wide, output-independent rendering policy maps neutral relative-light white to cd/m². Its default is 203 cd/m²; 80/100 cd/m² remain possible configured alternatives.
+- This policy applies uniformly to explicit relative-light RGB descriptions and implicit legacy sRGB. An explicit relative-light description does not override it.
+- PQ/ST 2084 retains its absolute luminance semantics and bypasses the policy. Absolute XYZ/PCS retains its explicit `xyz_scale_nits` and also bypasses it. HLG remains gated.
+- The common working space remains linear BT.2020/D65, 203 cd/m² scale, RGBA FP16, linear premultiplied alpha. Bradford adaptation remains independent of the scalar luminance policy.
+- Xserver commit `c8e2498ec2f4798469aef7a8fdce92547923950e` removes `reference_white_nits` from `IrisColorDescriptionRec`, adds a separate `IrisRenderingPolicyRec` with finite-positive validation, and updates unit tests. Exact-head CI is pending; no local build/test is claimed.
+- The iris-proto §3.2.1 text now explicitly says that relative-white luminance mapping is rendering policy and is not stored per image.
+- The complete Surface capability gate and wire ABI remain closed. The rendering-policy struct is groundwork only; no source transform or session configuration is wired yet.

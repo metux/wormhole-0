@@ -45,7 +45,7 @@ This direction is referred to below as **server-side pre-compositor transformati
 
 ## 4. Terminology
 
-- **Source description:** Color semantics of pixels produced by a client (primaries, white point, transfer function, reference white and relevant luminance range).
+- **Source description:** Color semantics of pixels produced by a client (colorimetry, transfer characteristics and component code range). Physical luminance mapping for relative-light encodings is a separate rendering policy.
 - **Source buffer:** Original client-rendered pixmap/buffer. It remains the authoritative destination for client rendering and normal X server drawing.
 - **Working space:** Common, explicitly defined color space in which transformed window pixels are exposed to the compositor and can be blended correctly.
 - **Transformed buffer:** X-server-managed buffer containing source pixels converted to the working space.
@@ -398,7 +398,7 @@ Stages may be split into independently reviewable patches. Do not revive the sta
 | D-01 | Working space | Common linear-light space; exact primaries/range not selected | Owner decision after technical comparison |
 | D-02 | Client pixel formats | Packed 10-bpc first; FP16 later is a candidate | Owner decision |
 | D-03 | Source metadata scope | Immutable description object bound to drawable/window; frame metadata for dynamic values | Define attachment, inheritance and Present association |
-| D-04 | Transfer functions | SDR, linear, PQ and HLG need explicit semantics | Define reference white, luminance and conversion rules |
+| D-04 | Transfer functions | SDR, linear, PQ and HLG need explicit semantics | Define relative-light rendering policy, absolute-light semantics and conversion rules |
 | D-05 | Composite contract | Compositor sees transformed buffers | Choose opt-in/versioned negotiation and stable pixmap mechanism |
 | D-06 | Damage/Present integration | Damage updates plus explicit buffer-generation/sync tracking | Prove complete lifecycle and ordering in current code |
 | D-07 | Failure fallback | Never publish stale/partial output as valid | Choose observable API behavior and legacy fallback |
@@ -667,7 +667,7 @@ The compositor-facing contract must specify:
 
 A color-managed compositor cannot receive a mixture of transformed HDR buffers and untransformed legacy SDR buffers while being told that all buffers share one working-space interpretation.
 
-**Owner-approved legacy interpretation:** windows without explicit color metadata use sRGB/D65 and the session-wide configurable LegacySDRReferenceWhite policy defined in section 25. When the compositor negotiates the color-managed handoff, the X server transforms legacy windows according to that policy as well. If the policy cannot be applied safely, the server must keep the legacy Composite path rather than silently mixing incompatible representations.
+**Owner-approved legacy interpretation:** windows without explicit color metadata use sRGB/D65 and the session-wide configurable RelativeLightWhiteLuminance policy defined in section 25. When the compositor negotiates the color-managed handoff, the X server transforms legacy windows according to that policy as well. If the policy cannot be applied safely, the server must keep the legacy Composite path rather than silently mixing incompatible representations.
 
 A compositor that has not negotiated the new handoff continues to receive the existing legacy Composite representation unchanged.
 
@@ -748,20 +748,22 @@ The nominal RGB value 1.0 is reference white, **not a maximum**.
 
 ### 24.4 Absolute luminance conversion
 
-All source descriptions that are converted into this working space must resolve their signal values to a common absolute-light scale before the final RGB matrix conversion.
+All source descriptions converted into this working space must resolve their signal values to a common absolute-light scale before the final RGB matrix conversion.
 
-For a source description with an explicit reference-white luminance:
-- decode the source transfer function according to its exact definition;
-- resolve its linear values to cd/m² using the source description's luminance/reference-white semantics;
-- chromatically adapt to D65 when the source white point differs, using one protocol-defined adaptation method (method still OPEN);
-- convert source linear tristimulus values to BT.2020 linear RGB;
-- divide by 203 cd/m² to obtain Xlibre Linear BT.2020 / 203 values.
+For relative-light RGB sources:
+- decode the source transfer function according to its exact definition, producing normalized linear-light component values relative to source white;
+- convert source linear RGB to XYZ using the matrix derived from its declared primaries and white point;
+- chromatically adapt to D65 when required by the source's relative-colorimetric semantics;
+- apply the active rendering policy's relative-white luminance mapping to convert normalized relative-light values to cd/m²;
+- convert to linear BT.2020 and divide by 203 cd/m² to obtain Xlibre Linear BT.2020 / 203 values.
 
-For PQ/ST 2084, the transfer function provides an absolute luminance interpretation and must be decoded accordingly. Do not treat PQ code value 1.0 as the working-space reference white.
+The relative-white luminance mapping is not part of the Image Description. It is supplied by the rendering policy and applies consistently to explicit relative-light RGB descriptions and the implicit legacy sRGB description. The v1 default is 203 cd/m²; lower session-configurable values such as 80 or 100 cd/m² remain possible. It is independent of output peak and must not vary per output.
+
+For PQ/ST 2084, the transfer function provides an absolute luminance interpretation and must be decoded accordingly. Do not apply the relative-white rendering-policy multiplier to PQ or treat PQ code value 1.0 as the working-space reference white.
+
+For absolute-colorimetric XYZ/PCS sources, preserve the explicit absolute scale supplied by the XYZ description; do not apply relative-white policy scaling or an implicit chromatic adaptation.
 
 For HLG, the transfer function alone is insufficient to determine a unique absolute display luminance mapping in all viewing environments. The protocol must define the required HLG system gamma / nominal peak / viewing assumptions before HLG sources can be advertised as fully supported. Until then, a server must not silently treat HLG as PQ or invent a peak-luminance assumption.
-
-For SDR sources, the Color Description's reference-white luminance determines how encoded SDR white maps into the common working space. For unmanaged legacy windows in the HDR color-managed compositor path, the owner-approved implicit source is sRGB/D65 with a session-wide configurable LegacySDRReferenceWhite default of 203 cd/m²; 80 and 100 cd/m² remain configurable alternatives. This is separate from the working-space scale and is never per-output.
 
 ### 24.5 Alpha and blending contract
 
@@ -791,65 +793,52 @@ The pixel format states whether an alpha channel exists and how it is stored. Th
 4. Approve linear premultiplied alpha as the compositor-facing contract.
 5. Select the chromatic-adaptation method.
 6. Define HLG system-gamma / nominal-peak interpretation before advertising HLG support.
-7. The legacy SDR default is now owner-approved in section 25: 203 cd/m², session-configurable and not per-output.
+7. The relative-light white mapping is owner-approved in section 25: 203 cd/m² by default, session-configurable, shared by explicit and implicit relative-light sources, and not per-output.
 8. Define the policy for NaN/infinity values in client-provided floating-point buffers.
 
 Section 24 is a design recommendation, not yet an owner-approved normative ABI. No Xserver implementation is authorized by this section.
 
 
-## 25. Legacy unmanaged SDR source policy (owner-approved design direction)
+## 25. Relative-light source luminance rendering policy (owner-approved design direction)
 
-### 25.1 Implicit source description
+### 25.1 Separation from source encoding
 
-When a compositor has explicitly negotiated the color-managed handoff, every redirected window must be represented in the common working space. A window with no explicit Color Description therefore receives a deterministic implicit legacy profile:
+An Image Description defines the source encoding only: RGB colorimetry (primaries and white-point chromaticity), exact transfer characteristics and their output light domain, and explicit component code range. It does not assign a physical luminance to relative-light white. A parametric relative-light RGB description contains no `reference_white_nits` field or equivalent per-image luminance multiplier.
 
-- primaries: sRGB / ITU-R BT.709 primaries;
-- white point: D65;
-- transfer function: IEC 61966-2-1 sRGB;
-- reference white: the session-wide `LegacySDRReferenceWhite` setting;
-- no per-output adaptation or monitor-dependent scaling in the per-window transform.
+The rendering stage supplies the mapping from normalized relative-light source values to absolute luminance. This is rendering policy, not an Image Description, Pixel Format or alpha-association property. The same source encoding therefore has the same encoding identity regardless of the current session's chosen relative-white luminance.
 
-The implicit profile applies only to windows without explicit color metadata. An explicit, valid Color Description takes precedence and is not overridden by this legacy setting.
+### 25.2 Policy scope and default
 
-### 25.2 Default and rationale
+The active v1 policy is a single session/server-wide `RelativeLightWhiteLuminance` value, expressed in cd/m². It maps neutral relative-light source white (linear source RGB = 1,1,1) to the selected absolute luminance before conversion to the common working-space scale.
 
-**Default: 203 cd/m².** In the negotiated HDR compositor path, legacy SDR graphics white is anchored to the common HDR reference white (203 cd/m²). This follows current HDR compositing guidance for mixing SDR and HDR content. It is not a claim about the physical peak luminance of the connected monitor.
+**Default: 203 cd/m².** This anchors relative SDR graphics white to the common HDR reference white. Lower values such as 80 cd/m² (conventional sRGB reference viewing) or 100 cd/m² remain configurable alternatives.
 
-The common working-space scale remains unchanged: neutral working-space RGB 1.0 is 203 cd/m². Consequently, an implicit legacy sRGB white at the default setting maps to neutral working-space RGB 1.0. If the user/session chooses 80 cd/m², it maps to approximately 80/203 = 0.3941; at 100 cd/m² it maps to approximately 0.4926.
+The policy applies uniformly to explicit relative-light RGB Image Descriptions, including sRGB and linear RGB, and implicit legacy unmanaged sRGB/D65 sources. There is no per-image or per-output override in v1. A Color Description cannot override this policy because it does not contain a physical relative-white luminance. The policy is independent of monitor peak and output selection, so a window spanning multiple outputs receives identical transformed source values.
 
-This distinction is intentional:
-- 80 cd/m² is the conventional sRGB reference-viewing white in an SDR reference-display context.
-- 203 cd/m² is the HDR reference / graphics white used by the selected common working-space scale and the recommended anchor for SDR graphics when composited with HDR.
-- The user or session policy may choose a lower value (for example, 80 or 100 cd/m²) to suit viewing conditions or personal preference.
+Absolute-light source encodings bypass this policy: PQ/ST 2084 is decoded to its defined absolute luminance; absolute-colorimetric XYZ/PCS retains its explicit XYZ scale. Scene-referred HLG remains unavailable until its display-referred rendering assumptions are specified.
 
-The 203 cd/m² default is supported by the W3C CSS Color HDR draft, which identifies 203 cd/m² as HDR reference white and says SDR content should be anchored to that level when composited with HDR. The 80 cd/m² sRGB reference-viewing value remains a useful configurable alternative; it is also reflected in the Wayland color-management protocol's default sRGB luminance semantics. These are references for luminance semantics, not protocol dependencies.
+### 25.3 Configuration and runtime behavior
 
-### 25.3 Configuration scope and behavior
+The exact configuration interface and validated range remain **OPEN**; candidate sources include an X server configuration option or a session policy exposed through the future color-management extension. The selected value must be finite and positive.
 
-The setting is a single session/server-wide luminance value, expressed in cd/m². Its exact configuration interface and validated range remain **OPEN**; candidate sources include an X server configuration option or a session policy exposed through the future color-management extension.
-
-The setting must not be per-output. A window spanning multiple monitors or moving between them must retain the same source-to-working-space values.
-
-If runtime changes are supported, changing the setting invalidates and regenerates the complete transformed content of every affected legacy window. The server must publish a new transformed-buffer generation only when its contents are complete and synchronized. A partial mixture of old and new reference-white mappings is not valid.
-
-Explicit per-window Color Descriptions remain authoritative. Changing the legacy setting must not alter explicitly described windows.
+If runtime policy changes are supported, changing `RelativeLightWhiteLuminance` invalidates and regenerates the complete transformed content of every affected relative-light source. The server must publish a new transformed-buffer generation only when its contents are complete and synchronized. A partial mixture of old and new mappings is not valid. Absolute PQ and XYZ sources are not invalidated solely by this policy change.
 
 ### 25.4 Owner decisions recorded
 
 The owner approves the following design direction:
 1. Keep the common working space as output-independent linear BT.2020 / D65 with 1.0 = 203 cd/m².
 2. Use negotiated RGBA FP16 for the transformed compositor handoff, with linear premultiplied alpha; capability negotiation and a defined fallback remain required.
-3. Interpret unmanaged legacy windows as sRGB/D65 and use a session-wide configurable reference-white value, defaulting to 203 cd/m² to anchor SDR graphics to HDR reference white.
-4. Keep that setting independent of output/monitor; explicit Color Descriptions override it. Lower values such as 80 or 100 cd/m² remain configurable.
+3. Map all relative-light RGB source white through a single session/server-wide rendering policy, defaulting to 203 cd/m² and allowing lower configured values such as 80 or 100 cd/m².
+4. Apply the same relative-light policy to explicit relative-light descriptions and implicit legacy sRGB; do not store a physical white luminance in the Image Description.
+5. Keep the policy independent of output/monitor. PQ and absolute XYZ/PCS bypass it.
 
-Still open: exact configuration interface/range, chromatic-adaptation method, HLG absolute-luminance assumptions, non-finite floating-point input policy, and the final wire ABI / compositor handoff protocol. These decisions do not authorize Xserver implementation.
+Still open: exact configuration interface/range, chromatic-adaptation method, HLG absolute-luminance assumptions, non-finite floating-point input policy, and the final wire ABI / compositor handoff protocol. These decisions do not authorize Xserver implementation of the complete Surface path.
 
+### 25.5 Reference viewing versus HDR composition
 
-### 25.5 Clarification: SDR reference viewing versus HDR composition
+The default above is specifically for the HDR color-managed composition path. The conventional sRGB reference-display viewing condition commonly uses 80 cd/m², while this design defaults relative SDR white to 203 cd/m² when composited in the common HDR working space. The policy allows the session to choose a lower value when desired.
 
-The default above is specifically for the **HDR color-managed composition path**. It must not be confused with the conventional sRGB reference-display viewing condition, where sRGB white is commonly described as 80 cd/m². When legacy SDR content is mixed with HDR content, the proposed default anchors its white/graphics-white level to 203 cd/m² HDR reference white. The setting allows users or session policy to select a lower luminance (including 80 or 100 cd/m²) when desired.
-
-This distinction is important because the implicit source profile's transfer function/primaries and the luminance assigned to its white are separate semantics. The legacy default remains sRGB/D65; only its session-level reference-white mapping is configurable.
+The implicit legacy source profile remains sRGB/D65. Its source encoding is fixed; only the session-wide rendering policy determines the physical luminance assigned to its relative white. Explicit relative-light descriptions use the same policy rather than carrying their own luminance multiplier.
 
 
 ## 26. Chromatic adaptation and source-to-working transform (owner-approved design; wire ABI open)
@@ -890,7 +879,7 @@ For a relative-colorimetric RGB source with a valid Color Description:
 3. Convert linear source RGB to normalized source XYZ using the matrix derived from its declared primaries and white point.
 4. Apply full linear Bradford adaptation from the source white point to D65, unless the source white is already D65.
 5. Convert D65 XYZ to linear BT.2020 RGB.
-6. Resolve luminance semantics before scaling into the working space: for relative SDR encodings (including sRGB), multiply the normalized linear XYZ values by the Color Description's reference-white luminance in cd/m²; for PQ, the decoded values already represent absolute luminance and must not be multiplied by the reference-white value; for an absolute-colorimetric XYZ/PCS source, preserve its supplied absolute scale. Then divide XYZ by 203 cd/m² to express it on the common working-space scale. A linear scalar commutes with the CAT and RGB/XYZ matrices, but the implementation must use one defined convention and preserve absolute luminance.
+6. Resolve luminance semantics before scaling into the working space: for relative-light RGB encodings (including sRGB), multiply normalized linear XYZ by the active session rendering policy's RelativeLightWhiteLuminance; for PQ, the decoded values already represent absolute luminance and bypass that policy; for an absolute-colorimetric XYZ/PCS source, preserve its supplied absolute scale. Then divide XYZ by 203 cd/m² to express it on the common working-space scale. A linear scalar commutes with the CAT and RGB/XYZ matrices, but the implementation must use one defined convention and preserve absolute luminance.
 7. Premultiply the resulting linear working RGB by linear alpha and write RGBA FP16. Do not clamp gamut excursions or values above 1.0.
 
 The implementation may combine steps 3–6 into a precomputed 3x3 matrix plus scalar for a given immutable Color Description. Such optimization must be numerically equivalent to the specified order and must not change semantics.
@@ -902,7 +891,7 @@ The implementation may combine steps 3–6 into a precomputed 3x3 matrix plus sc
 - Identical source and destination white points must produce an identity CAT (within the defined canonical numeric representation).
 - Negative XYZ/working RGB components created by adaptation or gamut conversion are valid intermediates; do not clamp them.
 - No per-output or per-monitor CAT choice is permitted in the source-to-working transform.
-- Reference white is a luminance scale, not a chromatic adaptation parameter. Changing `LegacySDRReferenceWhite` must not change the CAT matrix.
+- Relative-white luminance is a rendering-policy scale, not a chromatic adaptation parameter. Changing `RelativeLightWhiteLuminance` must not change the CAT matrix.
 
 ### 26.5 Open design questions
 
@@ -969,7 +958,7 @@ Hardware gamma LUT alone is not assumed to implement a complete HDR transform: i
 ### 27.4 Important limits and unresolved questions
 
 - This path is not a substitute for per-window color management. Without per-window redirection/buffers, source colors have already been rasterized into the desktop surface. Rich per-window HDR Color Descriptions may require internal redirection/composition or a future rendering contract; do not pretend a final-output transform can recover source semantics that were lost during rasterization.
-- Legacy unmanaged SDR can use a defined session-level SDR interpretation and then be mapped at the output stage. The compositor-path LegacySDRReferenceWhite policy must be reconciled carefully with this direct-output pipeline; it must not be applied twice.
+- Legacy unmanaged SDR can use a defined session-level SDR interpretation and then be mapped at the output stage. The compositor-path RelativeLightWhiteLuminance policy must be reconciled carefully with this direct-output pipeline; it must not be applied twice.
 - If the server's screen pixmap is shared by multiple outputs, output-specific shader conversion needs separate per-output targets or an equivalent hardware per-CRTC pipeline.
 - Present flips, direct scanout, overlays, hardware cursors and video planes may bypass the primary-plane color pipeline or have separate color properties. Their color behavior must be audited; a correct primary-plane transform does not prove every plane is color-managed.
 - RandR gamma controls and calibration semantics must be kept distinct from the full source-to-output color transform. Existing gamma ramps are not automatically a suitable HDR color-management API.
