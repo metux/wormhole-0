@@ -129,12 +129,12 @@ A source description will need, at minimum:
 - RGB primaries (or a well-defined named color space);
 - white point;
 - transfer function / encoding;
-- reference-white semantics;
+- transfer-function output light domain (relative-light or absolute display-referred);
 - minimum/nominal/maximum luminance semantics where applicable;
 - optional static content metadata, with clearly defined interpretation;
 - rendering intent / conversion policy where needed.
 
-Potential transfer functions include SDR transfer functions, PQ (ST 2084), HLG and linear. Their reference and peak luminance semantics must be defined precisely. PQ and HLG are not interchangeable.
+Potential transfer functions include SDR transfer functions, PQ (ST 2084), HLG and linear. Their output light domains must be defined precisely, and any mapping from relative-light white to physical luminance belongs to rendering policy. PQ and HLG are not interchangeable.
 
 An immutable description object referenced by a window/drawable is preferred over a collection of loosely related mutable properties. If ICC profiles are supported, profile transport, size limits, validation, caching and lifetime need explicit design.
 
@@ -618,7 +618,7 @@ The protocol should use an immutable, versioned Color Description resource. A cl
 The object should identify:
 - RGB primaries and white point, or a registered named color space with exactly defined chromaticities;
 - transfer function / encoding (at least Linear, sRGB and the explicitly selected HDR transfer functions);
-- reference-white convention and units;
+- transfer-function output light domain and explicit component code range;
 - minimum, nominal/reference and peak luminance semantics where relevant;
 - optional static content/mastering metadata, with field-specific units and validation;
 - rendering intent / gamut mapping preference, if supported;
@@ -879,7 +879,7 @@ For a relative-colorimetric RGB source with a valid Color Description:
 3. Convert linear source RGB to normalized source XYZ using the matrix derived from its declared primaries and white point.
 4. Apply full linear Bradford adaptation from the source white point to D65, unless the source white is already D65.
 5. Convert D65 XYZ to linear BT.2020 RGB.
-6. Resolve luminance semantics before scaling into the working space: for relative-light RGB encodings (including sRGB), multiply normalized linear XYZ by the active session rendering policy's RelativeLightWhiteLuminance; for PQ, the decoded values already represent absolute luminance and bypass that policy; for an absolute-colorimetric XYZ/PCS source, preserve its supplied absolute scale. Then divide XYZ by 203 cd/m² to express it on the common working-space scale. A linear scalar commutes with the CAT and RGB/XYZ matrices, but the implementation must use one defined convention and preserve absolute luminance.
+6. Resolve luminance semantics before scaling into the working space: for relative-light RGB encodings (including sRGB), multiply the normalized linear BT.2020 RGB values by the active session rendering policy's RelativeLightWhiteLuminance, then divide by 203 cd/m². For PQ, the decoded values already represent absolute luminance and bypass that policy; divide their absolute-light values by 203 cd/m². For an absolute-colorimetric XYZ/PCS source, preserve its supplied absolute scale, convert it to the working-space primaries without implicit adaptation, then divide by 203 cd/m². A linear scalar commutes with the CAT and RGB/XYZ matrices, but the implementation must use one defined convention and preserve absolute luminance.
 7. Premultiply the resulting linear working RGB by linear alpha and write RGBA FP16. Do not clamp gamut excursions or values above 1.0.
 
 The implementation may combine steps 3–6 into a precomputed 3x3 matrix plus scalar for a given immutable Color Description. Such optimization must be numerically equivalent to the specified order and must not change semantics.
@@ -905,7 +905,7 @@ The implementation may combine steps 3–6 into a precomputed 3x3 matrix plus sc
 
 **Owner-approved for v1 (2026-11-26): support parametric Color Descriptions only; defer arbitrary embedded ICC profiles and CMM integration.**
 
-The v1 Color Description model carries explicit, validated parameters: RGB primaries, white point, transfer function, luminance/reference-white semantics and the relative-versus-absolute colorimetric interpretation. It does not carry an arbitrary ICC profile blob or require a general-purpose CMM.
+The v1 Color Description model carries explicit, validated source-encoding parameters: RGB primaries, white point, transfer function and its output light domain, explicit component code range, and the relative-versus-absolute colorimetric interpretation. Physical luminance mapping for relative-light values is supplied by rendering policy, not the Color Description. It does not carry an arbitrary ICC profile blob or require a general-purpose CMM.
 
 Rationale:
 - Keeps the first source-to-working transform deterministic and bounded.

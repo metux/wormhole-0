@@ -5110,3 +5110,12 @@ Owner-approved decision: `RelativeLightWhiteLuminance` is rendering policy, not 
 - Xserver commit `c8e2498ec2f4798469aef7a8fdce92547923950e` removes `reference_white_nits` from `IrisColorDescriptionRec`, adds a separate `IrisRenderingPolicyRec` with finite-positive validation, and updates unit tests. Exact-head CI is pending; no local build/test is claimed.
 - The iris-proto §3.2.1 text now explicitly says that relative-white luminance mapping is rendering policy and is not stored per image.
 - The complete Surface capability gate and wire ABI remain closed. The rendering-policy struct is groundwork only; no source transform or session configuration is wired yet.
+
+
+### Follow-up repository verification — 2026-12-04
+
+- Xserver `feature/hdr-color-management` HEAD: `c8e2498ec2f4798469aef7a8fdce92547923950e`.
+- Xserver exact-head Actions run `47392844144`: queued; all 20 build/unit/ABI/platform jobs are still queued. No local build/test is claimed.
+- `X11Libre/iris-proto:dev` HEAD: `140e21c68f75b4d9d28f201ed05281c6f0ade576`.
+- `metux/wormhole-0:master` architecture decision/spec update: `c26fa9192d24d52e445b243dec67238c3b2acca7`.
+- Follow-up wording cleanup in the HDR design spec removes remaining suggestions that physical relative-white luminance is a Color Description field. Component code range remains Image Description semantics and is still not implemented in the internal model.
