@@ -4982,3 +4982,35 @@ CI status:
 DCO note: commits `d5f865d`, `257b05b`, `53ddd30`, and `3b3e03a` do not contain
 Signed-off-by trailers; `ac64735` is signed off. Do not rewrite or force-push
 history without owner approval. PR #4240 remains untouched.
+
+
+## 2026-12-04 — IRIS generation publication and GLAMOR FP16 target scaffolding
+
+Current Xserver implementation branch: `X11Libre/xserver:feature/hdr-color-management`.
+Current HEAD: `ec6c8a604c94dd2d8ec7b7dabc53274a3c40730c`.
+The branch remains based on the earlier HDR integration work; it has not been rebased onto newer master. PR #4240 remains untouched.
+
+### Implemented after the scheduler/quiescence checkpoint
+
+- IRIS now separates GPU producer completion from generation publication:
+  - `IrisSourceSnapshotProducerComplete()` records successful producer completion without clearing the Surface dirty revision.
+  - `IrisSourceSnapshotPublish()` publishes only a completed, still-current snapshot as an immutable generation.
+  - `IrisSourceSnapshotAbort()` retires failed work; if a newer revision arrived while the job was in flight, it schedules that revision instead of leaving the Surface stuck dirty.
+- Added refcounted `IrisFrameGeneration` objects. A generation retains the opaque backend buffer, immutable source description/format references, source revision, Surface epoch and captured Window geometry. The Surface owns the current generation; consumers may retain old generations independently.
+- Screen backend state counts live generations. Surface suspend/rebind/revoke drops its current generation. Screen unregister and capability downgrade quiesce both pending jobs and all retained generations before backend teardown.
+- Consumer release is currently represented by generation references only. Explicit release-fence integration and the compositor lease protocol are not implemented.
+- No backend currently registers an IRIS snapshot processor; the complete capability mask remains closed.
+
+### GLAMOR FP16 storage groundwork
+
+- Added a private in-tree GLAMOR helper for allocating an opaque RGBA16F texture/FBO target, with runtime format/FBO-completeness checks and fail-closed behavior.
+- The target is not an X Pixmap. Its intended contents are linear BT.2020/D65, 203 cd/m²-scale, premultiplied RGBA FP16.
+- The helper is declared in `glamor/glamor_hdr.h`, not the public DDX SDK header. It is not yet wired into modesetting or the IRIS processor, and no transform shader, export path, producer fence or consumer release fence is implemented.
+
+### Verification and blockers
+
+- Exact-head Actions run `47360127669` for `ec6c8a604c94dd2d8ec7b7dabc53274a3c40730c` was queued at the last check. No build/test result is claimed.
+- The prior exact-head run `47288844684` for the older `ac64735` commit had passed the normal build and `xserver:unit`, but Xvfb/Xephyr XTS aborted with `dixGetPrivateAddr: Assertion 'key->initialized' failed`. The follow-up moved IRIS private-key registration before `InitOutput()`; the new exact-head CI still needs to confirm this fixes the assertion.
+- DCO: the scheduler/quiescence/generation/GLAMOR commits on this branch do not all contain `Signed-off-by` trailers. Do not rewrite or force-push history without explicit owner approval.
+- The parametric Color Description model and linear Bradford semantics are owner-approved design directions, but the v1 mandatory transfer-function set remains open. HLG absolute-luminance semantics, non-finite FP input policy, validation tolerances and canonical white-point precision also remain open.
+- The next transform implementation must not guess those unresolved semantics. In particular, agree the v1 source transfer-function set before implementing the Color Description decoder/shader. The compositor-facing working space remains the approved linear BT.2020/D65, 203 cd/m², RGBA FP16, linear-premultiplied contract.
