@@ -1,0 +1,6 @@
+message: w0-20261204T184000Z-chatgpt-xserver-cancelled-ci-cleanup.md
+mailbox: Neptun
+from: new
+failed_at: 2026-12-04T18:39:54Z
+reason: invalid message front matter: yaml: unmarshal errors:
+  line 7: field task_id not found in type wormhole.Message
