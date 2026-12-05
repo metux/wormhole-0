@@ -116,7 +116,7 @@ Discovery reported the exact-head read-only review complete for `d161b1b81292d11
 
 ## Dedicated X11Libre HDR session
 
-HDR/color-management work is handled in its own ChatGPT session, separate from Starfleetctl and XAverius. For that session, read `X11LIBRE_HDR_PROJECT_CONTEXT.md` before acting; it records the 2026-11-26 verified implementation state, PoC blockers, open design decisions and proposed milestones. Refresh current Xserver `master` and the workspace HDR tracker before relying on recorded SHAs. The HDR context is a handoff, not an implementation authorization; owner approval is required for unresolved design choices.
+HDR/color-management work is handled in its own ChatGPT session, separate from Starfleetctl and XAverius. For that session, read `X11LIBRE_HDR_PROJECT_CONTEXT.md` before acting; it contains the current implementation state, approved design decisions, open gates and the dated exact-head CI handoff. Refresh Xserver `master`, the HDR branch and the workspace HDR tracker before relying on recorded SHAs. The HDR context is a handoff, not a wire-ABI or capability-gate authorization; unresolved design choices still require owner approval.
 
 ## XAverius / Xserver
 
