@@ -5270,3 +5270,14 @@ Xserver commit `f828636a3710a041dbfab4a01b4f220572a5c9f1`:
 - Commit `48fc51d8038bc46e7eabe7881907c6b6bc46897d` improves matrix-test isolation: checks source and BT.2020 descriptions and both same-space identity transforms before the cross-space transform that failed on Cygwin. This should distinguish validation/source-matrix/destination-matrix problems from the combined transform.
 - Latest exact-head CI run `47565666800` on `10c3d6282d3e74480dd203c32be828dd24b668f1` is queued; all 20 jobs were queued at last poll, including Ubuntu, Ubuntu-no-GBM, unit-ASAN and Cygwin. Previous run `47565559046` on `48fc51d` was cancelled by the subsequent push and therefore provides no test evidence.
 - Still no local build/test. Do not mark the DIX assertion or Cygwin matrix failure fixed until exact-head CI completes. If the Xvfb/Xephyr assertion persists, capture a symbolised stack and identify the key/caller; retain DIX core assertions.
+
+
+
+### 2026-12-05 — Reassessment of DIX private-key assertion and matrix validation
+
+- Owner clarified that practical server-generation resets should no longer occur. The prior hypothesis that an ordinary generation transition exposes the assertion is therefore not a useful working explanation.
+- Startup order in current HDR branch confirms `dixResetPrivates()` runs at `dix/main.c:174`, then `IrisPrivateInit()` registers the IRIS screen/window keys at lines 179–180, before `InitOutput()`; `IrisInit()` runs after `InitExtensions()`. This establishes normal startup registration but does not identify the key/caller that later asserts.
+- Exact-head run `47568804611` on `95445d0cf63bdb5e227b3b8687790a5eb7103824` completed with failure. Cygwin succeeded, but Ubuntu and Ubuntu-no-GBM still reproduce `dixGetPrivateAddr(): assert(key->initialized)` in Xvfb/Xephyr XTS. Thus the IRIS private-access guards do not fix the underlying assertion. Keep DIX assertions intact; identify the exact key and caller before further lifecycle changes.
+- The same run exposed a distinct matrix validation bug: destination RGB primaries with duplicate red/green chromaticities were accepted because the floating-point determinant was nonzero from rounding. Commit `3100c6f955c2c68735a15d3cf2abf3e1685ad20c` adds explicit pairwise duplicate-primary rejection in `iris_rgb_to_xyz_matrix()`, consistent with the existing source-description validation. This does not introduce an unresolved near-singularity tolerance.
+- Exact-head push run `47575492951` for `3100c6f955c2c68735a15d3cf2abf3e1685ad20c` is in progress. No result is claimed yet.
+- DIX next step: use a narrowly scoped diagnostic at the failing private-key access to record key address/type/size/offset and caller, while preserving the assertion. Do not infer the key is IRIS merely because the regression appears on the HDR branch. No rebase/merge; PR #4240 untouched.
