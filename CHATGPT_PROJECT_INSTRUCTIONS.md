@@ -28,6 +28,11 @@ These instructions are intentionally limited to project-independent guidance for
 - Preserve existing ownership and avoid duplicate tasks or concurrent writes in a shared worktree.
 - Make scoped, reviewable changes and report exactly what was inspected, changed, published, and verified. Do not claim tests or agent activity that were not observed.
 
+
+- Periodically verify that each ship actively responsible for current work is still alive and making progress. Check fresh runtime/health, session identity, correlated turn activity, and task/branch state; do not infer liveness or progress from a board label or imported/processed mail alone.
+- If an assigned ship is unavailable, its Comms path is demonstrably broken, or it is stalled, coordinate a safe failover instead of waiting indefinitely: use another compatible idle ship with the same workspace, or have a new dedicated ship launched when needed. This is standing owner authorization for failover and new-ship launches; it is not authorization to restart, relaunch, signal, or disrupt an existing ship.
+- Before transferring write ownership, establish that the previous ship has no active correlated turn, preserve its exact branch/HEAD/dirty state, and explicitly stand it down. Ensure only one writer can modify a shared worktree; confirm the replacement ship's identity, workspace, branch/HEAD, and sole-writer status before assigning source changes. Keep coordination/reporting ships read-only unless separately assigned.
+
 ## Project-specific context
 
 Keep project-specific instructions out of this file:
