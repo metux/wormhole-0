@@ -5261,3 +5261,12 @@ Xserver commit `f828636a3710a041dbfab4a01b4f220572a5c9f1`:
 - Master `93f5e4ff15845291a264403dbc2ec5506e24e281` had a successful full CI run `47539334430`, including Ubuntu, Ubuntu-no-GBM and unit-ASAN. This shows no corresponding failure in the current master test matrix, but does not independently prove whether the HDR-added lifecycle path is the trigger because master does not contain IRIS.
 - Next: let the current exact-head run exercise the guard; if Xvfb still aborts, symbolise the failing stack / add narrowly scoped diagnostics to identify the exact key and caller before changing DIX or adding more guards. Audit every direct IRIS private-key access, not only the screen key. Keep DIX core assertions intact.
 - No DIX core change was made. No rebase/merge was performed; PR #4240 remains untouched.
+
+
+### Follow-up after DIX key audit — 2026-12-05
+
+- Audited every IRIS access to `iris_screen_ops_private_key` and `iris_window_private_key`. The screen accessor already checks registration (commit `01ce9fd5ff71e199f9bd42a59719b1ab70f11a41`); the window accesses and screen registration/set path also needed equivalent lifecycle protection.
+- Commit `10c3d6282d3e74480dd203c32be828dd24b668f1` adds `iris_surface_for_window()` which checks `dixPrivateKeyRegistered()` before lookup, routes all window-key lookups through it, guards clearing the key during surface revoke, rejects surface subscription when the key is not registered, and makes screen queue-drain registration fail closed before `dixSetPrivate()` if the screen key is unavailable. No DIX core assertion or behavior was weakened.
+- Commit `48fc51d8038bc46e7eabe7881907c6b6bc46897d` improves matrix-test isolation: checks source and BT.2020 descriptions and both same-space identity transforms before the cross-space transform that failed on Cygwin. This should distinguish validation/source-matrix/destination-matrix problems from the combined transform.
+- Latest exact-head CI run `47565666800` on `10c3d6282d3e74480dd203c32be828dd24b668f1` is queued; all 20 jobs were queued at last poll, including Ubuntu, Ubuntu-no-GBM, unit-ASAN and Cygwin. Previous run `47565559046` on `48fc51d` was cancelled by the subsequent push and therefore provides no test evidence.
+- Still no local build/test. Do not mark the DIX assertion or Cygwin matrix failure fixed until exact-head CI completes. If the Xvfb/Xephyr assertion persists, capture a symbolised stack and identify the key/caller; retain DIX core assertions.
