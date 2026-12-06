@@ -863,33 +863,36 @@ Current Xserver master at this checkpoint: \`ba6a3b9ede108bf3538cf7657446d2371b8
 
 **Current PR stack (all open, Draft, one commit each, full owner sign-off verified):**
 
-| PR | Module / purpose | Head | Base | PR CI |
+| PR | Module / purpose | Current head | Base | Exact-head PR CI |
 |---|---|---|---|---|
-| [#4473](https://github.com/X11Libre/xserver/pull/4473) | Generic built-in loader infrastructure | `fd9b6ef225f3ddce166da65fa8319c6e8b7f816b` | `master` (`946c81c50c7cb2dbb35fb5dd8d6e65ffdd71ad51`) | `47651241162` queued |
-| [#4474](https://github.com/X11Libre/xserver/pull/4474) | VGAHW static link | `2e9b549e6785c25bdd720b7d39a494c3cb1784ea` | #4473 | `47651328418` queued |
-| [#4477](https://github.com/X11Libre/xserver/pull/4477) | shadowfb static link | `9394cdf23353f2e5b496de40dec65769798d4fe0` | #4474 | `47651567364` queued |
-| [#4478](https://github.com/X11Libre/xserver/pull/4478) | fbdevhw static link, including non-Linux stub metadata | `fdb0b05abe55b8dac24893e9bbe40a12e41feb20` | #4477 | `47651746092` queued |
-| [#4479](https://github.com/X11Libre/xserver/pull/4479) | wfb static link | `fff6487a1ad5e3f70486e875e69dbb284d071d06` | #4478 | `47651931055` queued |
-| [#4480](https://github.com/X11Libre/xserver/pull/4480) | shadow static link | `8b117cfa2e4f6e7bfd16f0e983efcca881047ab9` | #4479 | `47651990698` queued |
-| [#4481](https://github.com/X11Libre/xserver/pull/4481) | EXA static link | `f22b16648c2b85efb61faf102a51e115282f1cc4` | #4480 | `47652088038` queued |
-| [#4482](https://github.com/X11Libre/xserver/pull/4482) | int10 static link with false/stub/x86emu configuration handling | `12a8bffd270e34c0fd3d2ba062e0706ea509786d` | #4481 | `47652368463` queued |
-| [#4483](https://github.com/X11Libre/xserver/pull/4483) | glamoregl static link | `9663d2bb78a6aff862a291ac2718ad4018d3b6e1` | #4482 | `47652538192` queued |
+| [#4473](https://github.com/X11Libre/xserver/pull/4473) | Generic built-in loader infrastructure | `c463b194c73c33e2c81b2b78cabb29043430d2ac` | `master` (`946c81c50c7cb2dbb35fb5dd8d6e65ffdd71ad51`) | `47672090955` queued |
+| [#4474](https://github.com/X11Libre/xserver/pull/4474) | VGAHW static link | `b199a9e56be559168217616d0cfe0cfab4b71edc` | #4473 | `47672096303` queued |
+| [#4477](https://github.com/X11Libre/xserver/pull/4477) | shadowfb static link | `9a3156d73f704feeb461f11ac77b9611d6a5113f` | #4474 | `47672099532` queued |
+| [#4478](https://github.com/X11Libre/xserver/pull/4478) | fbdevhw static link, including non-Linux stub metadata | `62d7a80a6554e5d9929b75f86154085e3d6ee184` | #4477 | `47672102427` queued |
+| [#4479](https://github.com/X11Libre/xserver/pull/4479) | wfb static link | `2cf6076ee7f560b0f0a5d02718d29e6eb7eafb78` | #4478 | `47672108204` queued |
+| [#4480](https://github.com/X11Libre/xserver/pull/4480) | shadow static link | `521a72e1f2e12bbad0311e5664b10d9bd3410d9a` | #4479 | `47672114992` queued |
+| [#4481](https://github.com/X11Libre/xserver/pull/4481) | EXA static link | `5fe2ac0e945f6d7c3f6a2a18df42c223a4ea5af2` | #4480 | `47672115595` queued |
+| [#4482](https://github.com/X11Libre/xserver/pull/4482) | int10 static link with false/stub/x86emu configuration handling | `1fb3fc95e1a2183eb902e85eb8c65f92f051c95f` | #4481 | `47672120653` queued |
+| [#4483](https://github.com/X11Libre/xserver/pull/4483) | glamoregl static link | `c1c3a81c0fa17c330c6af58274f573e505352ce2` | #4482 | `47672124614` queued |
 
 ### Review and repair notes
 
-- #4473 was re-reviewed through `LoadModule()`, built-in descriptor symbol lookup and unload handling. It skips module-path lookup/`dlopen()` only for canonical registry matches, while retaining version/ABI checks and setup/teardown handling. Explicit paths and noncanonical names retain the dynamic path. The commit message now explains this behavior and why the registry remains empty in the infrastructure PR. The branch was rebased onto current master; the 15 intervening master commits did not touch either file changed by #4473.
+- #4473 now explicitly copies both `XF86ModuleData.setup` and `.teardown` into the module descriptor, including NULL values. A module with no `SetupProc` remains loadable; if options were supplied, the existing warning is emitted but loading succeeds. A missing `TearDownProc` is skipped during unload. A present `SetupProc` returning NULL remains a setup failure, unchanged from the existing loader contract.
+- #4473 also braces both NULL checks in `LoaderSymbolFromModule()`. Built-in descriptors resolve symbols from the executable's global scope; their NULL handle is not passed to `dlclose()`.
 - #4474's first repair (assigning `xorg_vgahw`) exposed a second static-link dependency: BSD builds lacked `xf86SlowBcopy`. The current PR moves `misc/SlowBcopy.c` into the common OS-support source list exactly once, making it available on BSD/Solaris as well as Linux/stub configurations.
-- #4477–#4483 each convert only the named module, preserve `LoadModule()` activation and register the module-data symbol conditionally where the build configuration requires it.
-- All current commit messages include the exact full trailer required by decision `2026-12-06--xserver-commit-signoff.md`.
-- No local build is claimed. At this checkpoint all exact-head PR-triggered Actions runs are queued; none of these PRs is CI-green yet. Older push runs were cancelled by later branch pushes and are not validation evidence.
-- All PRs remain Draft. No PR has been merged. Do not mark the series review-passed or merge until the exact current heads have completed the full CI matrix and the diffs have been rechecked against the resulting failures/reviews.
+- #4477–#4483 each convert only the named module, preserve `LoadModule()` activation and register the module-data symbol conditionally where the build configuration requires it. #4477's shadowfb descriptor intentionally has neither setup nor teardown callback; this is supported by the loader path above.
+- The complete stack was rebased with force-with-lease against the exact previously observed branch heads. The final chain was rechecked: every PR has exactly one commit, every commit has the full trailer `Signed-off-by: Enrico Weigelt, metux IT consult <info@metux.net>`, and each stacked PR's base equals the previous PR's current head.
+- PR workflow metadata was repaired on all nine PRs: assignee `metux`, reviewer team `dev`.
+- Xserver `master` remains `946c81c50c7cb2dbb35fb5dd8d6e65ffdd71ad51`; the stack is based on that exact master.
+- No local build is claimed. All nine exact-head PR-triggered Actions runs are still queued; none is CI-green yet. Older runs from superseded heads are not validation evidence.
+- All PRs remain Draft and unmerged. Do not mark the series review-passed or merge until the exact current heads complete CI and any failures/reviews are resolved.
 
 ### Next steps
 
-1. Monitor the PR-triggered CI runs above; inspect failing job logs, not just summary conclusions.
-2. Recheck all exact commit trailers and one-commit counts after any repair.
+1. Monitor the exact-head PR Actions runs; inspect failing job logs, not just summary conclusions.
+2. Recheck all exact commit trailers, one-commit counts, branch-parent chain and PR metadata after any repair.
 3. Fix CI or review findings by amending the affected PR's single commit, preserving the stack with force-with-lease.
-4. Once CI starts completing, perform a complete stack review and update this handoff with verified results. Keep owner merge authority intact.
+4. Once CI completes, perform a complete stack review and update this handoff with verified results. Keep owner merge authority intact.
 5. The module sequence is complete through glamoregl; no additional module candidates are currently authorized by the recorded plan.
 
 
