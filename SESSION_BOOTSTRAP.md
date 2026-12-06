@@ -855,3 +855,39 @@ Current Xserver master at this checkpoint: \`ba6a3b9ede108bf3538cf7657446d2371b8
 - **Do not merge these PRs into any release branch.** The owner explicitly reserved merge authority; keep all three open until the owner decides otherwise.
 - Follow-up, strictly after all three backport PRs have been merged by the owner: investigate whether the Xserver GitHub Actions runners can be moved to current Ubuntu 26.x images. Check runner-image availability, workflow/toolchain compatibility and third-party action support; make a scoped change, run the full relevant CI matrix, and retain a rollback path. This is a trial/assessment task, not authorization to change runners before the backport PRs are merged.
 
+
+
+### Xserver built-in support-module conversion — 2026-12-06
+
+**Scope:** Catch-all Xserver work; separate from XAverius, HDR and Starfleetctl.
+
+**Current PR stack (all open, Draft, one commit each, full owner sign-off verified):**
+
+| PR | Module / purpose | Head | Base | PR CI |
+|---|---|---|---|---|
+| [#4473](https://github.com/X11Libre/xserver/pull/4473) | Generic built-in loader infrastructure | `fd9b6ef225f3ddce166da65fa8319c6e8b7f816b` | `master` (`946c81c50c7cb2dbb35fb5dd8d6e65ffdd71ad51`) | `47651241162` queued |
+| [#4474](https://github.com/X11Libre/xserver/pull/4474) | VGAHW static link | `2e9b549e6785c25bdd720b7d39a494c3cb1784ea` | #4473 | `47651328418` queued |
+| [#4477](https://github.com/X11Libre/xserver/pull/4477) | shadowfb static link | `9394cdf23353f2e5b496de40dec65769798d4fe0` | #4474 | `47651567364` queued |
+| [#4478](https://github.com/X11Libre/xserver/pull/4478) | fbdevhw static link, including non-Linux stub metadata | `fdb0b05abe55b8dac24893e9bbe40a12e41feb20` | #4477 | `47651746092` queued |
+| [#4479](https://github.com/X11Libre/xserver/pull/4479) | wfb static link | `fff6487a1ad5e3f70486e875e69dbb284d071d06` | #4478 | `47651931055` queued |
+| [#4480](https://github.com/X11Libre/xserver/pull/4480) | shadow static link | `8b117cfa2e4f6e7bfd16f0e983efcca881047ab9` | #4479 | `47651990698` queued |
+| [#4481](https://github.com/X11Libre/xserver/pull/4481) | EXA static link | `f22b16648c2b85efb61faf102a51e115282f1cc4` | #4480 | `47652088038` queued |
+| [#4482](https://github.com/X11Libre/xserver/pull/4482) | int10 static link with false/stub/x86emu configuration handling | `12a8bffd270e34c0fd3d2ba062e0706ea509786d` | #4481 | `47652368463` queued |
+| [#4483](https://github.com/X11Libre/xserver/pull/4483) | glamoregl static link | `9663d2bb78a6aff862a291ac2718ad4018d3b6e1` | #4482 | `47652538192` queued |
+
+### Review and repair notes
+
+- #4473 was re-reviewed through `LoadModule()`, built-in descriptor symbol lookup and unload handling. It skips module-path lookup/`dlopen()` only for canonical registry matches, while retaining version/ABI checks and setup/teardown handling. Explicit paths and noncanonical names retain the dynamic path. The commit message now explains this behavior and why the registry remains empty in the infrastructure PR. The branch was rebased onto current master; the 15 intervening master commits did not touch either file changed by #4473.
+- #4474's first repair (assigning `xorg_vgahw`) exposed a second static-link dependency: BSD builds lacked `xf86SlowBcopy`. The current PR moves `misc/SlowBcopy.c` into the common OS-support source list exactly once, making it available on BSD/Solaris as well as Linux/stub configurations.
+- #4477–#4483 each convert only the named module, preserve `LoadModule()` activation and register the module-data symbol conditionally where the build configuration requires it.
+- All current commit messages include the exact full trailer required by decision `2026-12-06--xserver-commit-signoff.md`.
+- No local build is claimed. At this checkpoint all exact-head PR-triggered Actions runs are queued; none of these PRs is CI-green yet. Older push runs were cancelled by later branch pushes and are not validation evidence.
+- All PRs remain Draft. No PR has been merged. Do not mark the series review-passed or merge until the exact current heads have completed the full CI matrix and the diffs have been rechecked against the resulting failures/reviews.
+
+### Next steps
+
+1. Monitor the PR-triggered CI runs above; inspect failing job logs, not just summary conclusions.
+2. Recheck all exact commit trailers and one-commit counts after any repair.
+3. Fix CI or review findings by amending the affected PR's single commit, preserving the stack with force-with-lease.
+4. Once CI starts completing, perform a complete stack review and update this handoff with verified results. Keep owner merge authority intact.
+5. The module sequence is complete through glamoregl; no additional module candidates are currently authorized by the recorded plan.
