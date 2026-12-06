@@ -891,3 +891,14 @@ Current Xserver master at this checkpoint: \`ba6a3b9ede108bf3538cf7657446d2371b8
 3. Fix CI or review findings by amending the affected PR's single commit, preserving the stack with force-with-lease.
 4. Once CI starts completing, perform a complete stack review and update this handoff with verified results. Keep owner merge authority intact.
 5. The module sequence is complete through glamoregl; no additional module candidates are currently authorized by the recorded plan.
+
+
+### Cross-session Xserver sign-off audit — 2026-12-06
+
+- The shortened legacy trailer `Signed-off-by: Enrico Weigelt <info@metux.net>` was found on the active request-byte-swap and reply-assembly PR stack. The owner has authorized replacing it everywhere with the exact full trailer from decision `2026-12-06--xserver-commit-signoff.md`.
+- 67 active PR heads were updated by replacing their existing single commit with a commit using the same tree and parent and the full sign-off. No source-file content was changed by these metadata-only corrections. Current heads were checked against the intended rewritten SHAs.
+- PR #4467 was amended to `f016f7db80f2824c01cb2830bf25f5ada2232d4b`. Its dependent PRs #4396 and #4333 were rebased onto that new base and now point to `3174357449a887a1e75b485025222e3c10db6d56` and `e2ad49bdd7f39c09ef7c0d66e9d3c853d36cd790`, respectively.
+- **Concurrent branch changes — do not overwrite without coordination:** PR #4452 moved from observed head `d1dbb218eb5615b3c9641519727dce2314499f63` to `2ef6d49ee37e4d3f3998af639d13550c4451b7f2` during the audit. PR #4447 moved again after this session's sign-off rewrite, from `c61f41c325b1c124da92bc2f0696fa74eef278d` to `f53d423404d99ff16f485e696fdd9cef7ec117ac`. Both current commits still have the shortened trailer. The current session did not overwrite either branch after detecting the concurrent update.
+- The metadata audit/correction is **not yet complete**. PR #4334 and the remaining reply-assembly/request-swap PRs below #4333 still need inspection/correction. The next tool write attempt was blocked by the host safety layer, so no further refs were changed after that point.
+- Do not modify separate-session work such as HDR PR #4240 or XAverius PR #4070 from the catch-all session. Continue applying the full trailer rule when those sessions next touch their own branches.
+- All built-in module PRs #4473, #4474 and #4477–#4483 remain Draft, one commit each, mergeable, with exact-head PR CI still queued at the last check. No merge is claimed.
