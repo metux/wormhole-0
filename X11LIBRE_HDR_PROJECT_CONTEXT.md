@@ -5285,3 +5285,33 @@ Xserver commit `f828636a3710a041dbfab4a01b4f220572a5c9f1`:
 
 - Follow-up commit `25b85748de09b28ea2c52567c85da4870958cdea` adds temporary diagnostic output immediately before the existing `dixGetPrivateAddr()` assertion, reporting the uninitialized key address/type/size/offset/allocation state. The assertion itself remains unchanged. This is diagnostic-only and should be removed after the exact key is identified.
 - Push run `47575583776` targets the diagnostic commit and is pending. The prior matrix-fix run `47575492951` was superseded/cancelled by this diagnostic push before its results could be collected; the earlier run `47568804611` did confirm Cygwin success but failed the duplicate-primary regression test, now addressed by `3100c6f`.
+
+
+
+## 2026-12-06 — DIX assertion diagnostics and fleet investigation
+
+Current Xserver implementation branch:
+- Repository: `X11Libre/xserver`
+- Branch: `feature/hdr-color-management`
+- HEAD: `326836d8aab607ae9ba5c75a01143e3f4875a6e4`
+- Current master: `946c81c50c7cb2dbb35fb5dd8d6e65ffdd71ad51`
+- Merge base: `65f586fd00ef2056f84e8747ec20bd41ba129d48`
+- GitHub compare: 148 ahead / 33 behind. No rebase or merge performed.
+
+Two CI-diagnostic commits were added:
+- `b118f6cfc0e5e35b9b1a5bb8a958c43c4d20e548`: Ubuntu debug artifact now retains exact-head debug Xvfb/Xephyr binaries and logs even when the job fails.
+- `326836d8aab607ae9ba5c75a01143e3f4875a6e4`: Ubuntu build logs are uploaded with `if: always()`, including failures.
+- Both commits have the required Signed-off-by trailer.
+- Exact-head Actions run `47668747263` was created for `326836d`. At the latest check it was queued (attempt 1): 20 jobs queued and the signed-off check skipped. The Ubuntu-debug job had not started, so no new debug artifact or failure diagnosis is available yet. Do not rerun while queued/in progress.
+
+Fleet investigation request:
+- Published to `mail/Enterprise/new/w0-20261206T161104Z-hdr-dix-fleet-01.md`, Wormhole commit `5b9c655fac14c4e145216f63c4a7cff9e60d4daa`.
+- Outbound preflight validator passed. The manager moved the message to Enterprise's `processed/` mailbox, proving import only. No explicit acknowledgement, selected ship, assignment, or technical work-start has yet been observed.
+- Scope is read-only root-cause analysis of the exact uninitialized `DevPrivateKey` and caller in Xvfb/Xephyr. Enterprise must refresh the live board/runtime and select one compatible idle ship, excluding Defiant, Nautilus and Sirius because of separate XAverius ownership. No ship restart, shared-worktree access, source change, rebase or merge is authorized.
+- A supplemental static-audit lead message `w0-20261206T161333Z-hdr-dix-static-leads-01` was published in Wormhole commit `4ba410f4c9a0d80b2b43e1dc0dc776084483c82a`; it passed preflight and was still in Enterprise's `new/` mailbox at the latest poll.
+- The supplemental lead highlights the two-level lifetime of `DevScreenPrivateKeyRec`: the static wrapper `screenKey` and the dynamically allocated per-screen key in `dixRegisterScreenPrivateKey()`. It also points the investigator at `_dixGetScreenPrivateKey()`, which calls `dixGetPrivate()` on the wrapper key, and the MI software-cursor registration/use ordering in `mi/midispcur.c`. These are hypotheses/audit leads only, not a diagnosis. Xorg-only cursor paths must not be assumed to explain Xvfb/Xephyr failures.
+
+Next:
+1. Obtain Enterprise's explicit acknowledgement and verified live ship selection/session identity; require the selected ship's own acknowledgement before treating work as started.
+2. Wait for run `47668747263`; inspect Ubuntu, Ubuntu-no-GBM and Ubuntu-debug job results and exact-head artifacts. Symbolise only with binaries from the same job/build.
+3. Identify the exact key and caller with source/stack evidence. Keep DIX assertions enabled; no generic fix until the lifecycle cause is proven and separately authorized.
